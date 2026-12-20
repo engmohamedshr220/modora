@@ -1,0 +1,41 @@
+# Local-first quality gates for Modora.
+# Never auto-pushes, deploys, deletes files, or runs destructive DB commands.
+default_install_hook_types: [pre-commit]
+repos:
+  - repo: local
+    hooks:
+      - id: gitleaks-staged
+        name: gitleaks (staged secret scan)
+        entry: gitleaks protect --staged --redact --verbose
+        language: system
+        pass_filenames: false
+
+      - id: ruff-check
+        name: ruff check
+        entry: ruff check --fix
+        language: system
+        types: [python]
+
+      - id: ruff-format-check
+        name: ruff format --check
+        entry: ruff format --check
+        language: system
+        types: [python]
+
+      - id: shellcheck
+        name: shellcheck
+        entry: shellcheck
+        language: system
+        types: [shell]
+
+      - id: hadolint
+        name: hadolint
+        entry: hadolint
+        language: system
+        files: (^|/)Dockerfile([^/]*)$
+
+      - id: validate-json-toml
+        name: validate JSON and TOML syntax
+        entry: python3 -c "import json, sys, tomllib; [json.load(open(p, 'rb')) if p.endswith('.json') else tomllib.load(open(p, 'rb')) for p in sys.argv[1:]]"
+        language: system
+        files: \.(json|toml)$

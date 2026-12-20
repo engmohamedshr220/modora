@@ -1,0 +1,215 @@
+# Modora feature roadmap
+
+[Progress and release evidence](project-status.md) · [Architecture](architecture.md) · [Engineering rules](../MODORA_CODING_RESTRICTIONS.md)
+
+Build reusable domain features in a modular monolith. Business examples exercise combinations of features. Every example advertised as available must work through the product and a documented Developer API with signed outbound webhooks. This requirement applies from the first release and supersedes any later integration phase in the original launch sequence.
+
+The proposed first production scenario is a solo professional offering appointments, validated with a private clinic using administrative data only. P0–P5 define the first release path. P6 onward is a proposed priority order with explicit dependencies. Reorder independent work using pilot and waitlist evidence. Each phase can contain multiple releases.
+
+## Feature delivery rule
+
+1. Give each feature a stable ID. Write its English spec with actor, use case, invariants, allowed transitions, permissions, entitlements, failure cases and measurable acceptance criteria. Record unresolved business choices before coding affected behavior.
+2. Define the UI actions, external operations, scopes and event schemas together. Apply the same domain services, scoped selectors and transaction rules across entry points. Keep credentials, account recovery and private administration behind their appropriate access boundaries.
+3. Implement the smallest complete workflow. Include migrations, bilingual UI where applicable, OpenAPI, signed events, examples and tests in the same feature change. Reads use the events of the underlying state changes. Document any component that does not apply.
+4. Run the relevant checks from sections 13 and 14 of the engineering rules. Record evidence against the feature ID. Review the complete scenario separately before publication.
+
+## Delivery phases
+
+### P0 — Engineering baseline
+
+Start here. Define the first use case before scaffolding. Each item below gets its own spec and acceptance tests.
+
+- **P0.01** Domain vocabulary, ownership boundaries, initial ERD and contract conventions
+- **P0.02** Local Django, PostgreSQL, Redis and worker runtime
+- **P0.03** React shell with Arabic, English and bidirectional layout
+- **P0.04** CI, migrations, integration test database and isolated staging
+
+**Exit check** — A clean checkout builds, migrates and runs a smoke test through CI.
+
+### P1 — Identity and tenancy
+
+Requires P0. Enforce access rules from the first protected operation.
+
+- **P1.01** Register and verify an account
+- **P1.02** Sign in, expire and revoke sessions
+- **P1.03** Recover account access
+- **P1.04** Create one owned workspace with safe retries
+- **P1.05** Manage locale, currency and time zone
+- **P1.06** Resolve membership and role permissions
+- **P1.07** Check module entitlements and limits
+- **P1.08** Record scoped audit history
+
+**Exit check** — Concurrent provisioning produces one workspace. Membership elsewhere preserves ownership rights. Revoked sessions and unauthorized access fail.
+
+### P2 — Developer access and event delivery
+
+Requires P1. Prove the shared integration path with workspace settings before adding booking.
+
+- **P2.01** Issue, scope, rotate and revoke workspace credentials
+- **P2.02** Publish versioned OpenAPI, error and pagination contracts
+- **P2.03** Enforce shared rate limits and idempotent writes
+- **P2.04** Manage endpoint subscriptions and signing secrets
+- **P2.05** Persist committed events and retry signed deliveries
+- **P2.06** Inspect failures and replay authorized events
+- **P2.07** Provide isolated sandbox, test data and developer quickstart
+- **P2.08** Integrate workspace settings end to end
+
+**Exit check** — A sandbox client reads and updates authorized settings via /v1/workspaces/current and verifies workspace.updated. Rollback emits nothing. A revoked client loses access. A failed delivery retries with the same event ID.
+
+### P3 — Business setup
+
+Requires P2. Build each capability with its API and events in the same iteration.
+
+- **P3.01** Manage a professional profile
+- **P3.02** Configure a service location
+- **P3.03** Define services, price and duration
+- **P3.04** Assign providers to services and locations
+- **P3.05** Manage scoped customer contacts and identity rules
+- **P3.06** Save, resume and confirm onboarding with eligible modules
+- **P3.07** Preview, publish and unpublish a public profile
+
+**Exit check** — A solo owner configures a real service without fake records. An integration reads the published offering and receives changes. Drafts stay private.
+
+### P4 — Appointment scheduling
+
+Requires P3. Specify customer identity, approval, cancellation and hold rules before implementing affected transitions.
+
+- **P4.01** Set weekly provider hours
+- **P4.02** Apply breaks, holidays and exceptions
+- **P4.03** Configure buffers and booking policies
+- **P4.04** Query availability in the location time zone
+- **P4.05** Reserve an exclusive appointment atomically
+- **P4.06** Record an appointment from the dashboard
+- **P4.07** Accept public bookings under the selected identity policy
+- **P4.08** Confirm or decline eligible requests
+- **P4.09** Reschedule without losing the original slot on failure
+- **P4.10** Cancel and release availability once
+- **P4.11** Record attendance, completion and no-show
+- **P4.12** View calendar and booking history
+- **P4.13** Send authorized transactional confirmations
+
+**Exit check** — Race UI and API requests for one slot on PostgreSQL. Exactly one eligible request succeeds. Verify every committed transition at a test receiver and reconcile against the API.
+
+### P5 — First production release
+
+Requires P0–P4 for release. Prepare marketing and operations alongside earlier work.
+
+- **P5.01** Show daily bookings and next actions
+- **P5.02** Manage plan access and enforce usage limits
+- **P5.03** Operate support and administration with audited access
+- **P5.04** Publish bilingual landing page, availability labels and opt-in waitlist
+- **P5.05** Measure onboarding and first completed booking
+- **P5.06** Exercise alerts, backups, restore and rollback
+- **P5.07** Run the solo appointment scenario through UI and external client
+- **P5.08** Deploy an authorized release and verify production health
+
+**Exit check** — Publish only the verified scenario after its release record passes. Plan pricing, trial terms and payment collection require a commercial decision.
+
+### P6 — Teams and locations
+
+Requires P5. Extend the same appointment workflow.
+
+- **P6.01** Invite and revoke staff
+- **P6.02** Scope roles by branch and department
+- **P6.03** Coordinate schedules across authorized locations
+
+**Exit check** — Revoke a receptionist during use. Access and future deliveries respect scope. Shared provider conflicts reveal no other tenant details.
+
+### P7 — Exclusive resources
+
+Requires P4 and the release checks below.
+
+- **P7.01** Register bookable resources
+- **P7.02** Reserve rooms, courts or equipment with required providers
+
+**Exit check** — A conflicting resource prevents the entire reservation. Verify a venue workflow.
+
+### P8 — Capacity reservations
+
+Requires P3 and shared booking policies from P4.
+
+- **P8.01** Define departures or session occurrences
+- **P8.02** Reserve quantities with expiring holds
+- **P8.03** Confirm, expire or release seats atomically
+
+**Exit check** — Concurrent requests cannot oversell the final seats. Verify an event or training session.
+
+### P9 — Sales workflows
+
+Requires P3. Combine with P8 for travel sales.
+
+- **P9.01** Capture leads
+- **P9.02** Move deals through a pipeline
+- **P9.03** Assign follow-ups
+
+**Exit check** — Verify a lead-to-deal workflow and tenant-scoped activity history.
+
+### P10 — Payments and billing
+
+Requires P2 and a supported payable operation. Verify official provider contracts first.
+
+- **P10.01** Initiate provider-neutral checkout
+- **P10.02** Verify provider callbacks and reconcile unknown outcomes
+- **P10.03** Handle refunds
+- **P10.04** Issue billing records
+
+**Exit check** — Duplicate callbacks cannot double-charge or confirm expired inventory. Verify outbound events independently of inbound callbacks.
+
+### P11 — Menus and orders
+
+Requires P3. Paid orders also require P10.
+
+- **P11.01** Publish menu items and availability
+- **P11.02** Submit an order with price snapshots
+- **P11.03** Process and complete orders
+
+**Exit check** — Verify a menu-to-order workflow with duplicate submission protection.
+
+### P12 — Cases and documents
+
+Requires P6 and privacy review for sensitive data.
+
+- **P12.01** Manage cases and parties
+- **P12.02** Authorize private document access
+- **P12.03** Track tasks and deadlines
+
+**Exit check** — Verify a case workflow with restricted documents and minimal event payloads.
+
+### P13 — Organization scheduling
+
+Requires P6 and P7. Apply privacy review before live use.
+
+- **P13.01** Manage departments and provider assignments
+- **P13.02** Authorize cross-workspace free/busy sharing
+- **P13.03** Coordinate rooms, transfers and waitlists
+
+**Exit check** — Verify simultaneous requests across organizations without disclosing private booking details.
+
+## Developer contract coverage
+
+These are proposed contract families. Finalize precise fields, scopes, errors and event versions in each feature spec. Add operations and events for every supported business transition.
+
+| Capability | External operations under /v1 | Representative outbound events |
+| --- | --- | --- |
+| Workspace and team | Read settings, update allowed fields, manage authorized memberships | workspace.updated, membership.revoked |
+| Profile and catalog | Read published profiles, manage services, locations and assignments | profile.published, profile.unpublished, service.updated, provider.assigned |
+| Customers | Search, create and update permitted contacts | contact.created, contact.updated |
+| Scheduling | Manage schedules and exceptions, query availability | schedule.updated, exception.created |
+| Appointments | Create, retrieve, list, confirm, decline, reschedule, cancel and record outcomes | booking.created, booking.confirmed, booking.declined, booking.rescheduled, booking.cancelled, booking.completed, booking.no_show |
+| Resources and capacity | Query resources, create holds, confirm and release | resource.updated, hold.created, hold.expired, capacity.changed |
+| CRM | Manage leads, deals and follow-ups | lead.created, deal.stage_changed |
+| Payments and billing | Create checkout, read payment state, request refunds, retrieve invoices | payment.succeeded, payment.refunded, invoice.issued |
+| Menu and orders | Read menu, submit and track orders | menu.updated, order.completed |
+| Cases and organizations | Access permitted case metadata, assignments and authorized availability | case.updated, assignment.changed, waitlist.updated |
+
+## Release checks for every example
+
+- **Business flow** — Map the example to feature IDs. Exercise setup, the primary action, a change and a failure in Arabic and English on desktop and mobile. Verify permissions and plan restrictions.
+- **Independent client** — From a clean sandbox, provision scoped access and a receiver. Use published OpenAPI and runnable curl examples to complete the business workflow without the dashboard. Check pagination, request IDs, errors, rate limits, credential revocation, tenant isolation and safe retries. Version breaking changes.
+- **Event delivery** — Subscribe only to authorized topics. Validate destination safety, signatures, timestamps and minimal payloads. Persist retryable work atomically with the change, then deliver after commit. Test rollback, backoff, delivery history, replay and secret rotation. Deduplicate by stable event ID and reconcile out-of-order events through the API.
+- **Cross-channel test** — Create through the API, see the result in the dashboard, change it there and reconcile the signed event with an API read. Repeat with a public action when supported. For appointments, also race both channels for the same slot.
+- **Operations** — Capture regression results, real PostgreSQL concurrency checks, measured performance, monitoring, restore and rollback evidence. Record the authorized deployment and production smoke result. Until then keep the example out of the available catalog. Use Coming Soon and an optional waitlist for planned offerings.
+
+## Source references
+
+See the [blueprint](../Modora_Platform_Blueprint_AR.pdf) pages 5, 10, 23–26 and the [business examples](../BUSINESS_EXAMPLES.md) sections 7–13. The feature IDs in this roadmap are the tracking keys for this plan.

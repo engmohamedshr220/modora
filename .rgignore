@@ -1,0 +1,23 @@
+# Exclude generated, dependency, cache, lock, and binary files from default rg searches
+node_modules/
+.venv/
+venv/
+__pycache__/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+htmlcov/
+.code-review-graph/
+playwright-report/
+test-results/
+media/
+staticfiles/
+*.pdf
+*.lock
+package-lock.json
+pnpm-lock.yaml
+uv.lock
+*.min.js
+*.min.css
+*.map

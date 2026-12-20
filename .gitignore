@@ -1,0 +1,64 @@
+# Python / Django
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+staticfiles/
+media/
+
+# Local databases
+*.sqlite3
+*.sqlite3-journal
+*.db
+
+# Node / React / Vite
+node_modules/
+dist/
+dist-ssr/
+build/
+.vite/
+*.tsbuildinfo
+playwright-report/
+test-results/
+
+# Secrets & environment variables
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# AI / Code graph / Tool caches
+.code-review-graph/
+.cache/
+
+# AI agent configs, setup reports & local reference specs
+.agents/
+.codex/
+AGENTS.md
+AI_ENVIRONMENT_SETUP_REPORT.md
+BUSINESS_EXAMPLES.md
+MODORA_CODING_RESTRICTIONS.md
+*.pdf
+.specify/
+.gemini/
+specs/
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# OS / Editors
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
