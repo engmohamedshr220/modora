@@ -1,0 +1,147 @@
+# AGENTS.md — Modora Development Instructions
+
+Persistent instructions for AI coding agents (OpenAI Codex, Google Antigravity) working in this repository. Detailed procedures live in `.agents/skills/` and `docs/`.
+
+## 1. Project Overview & Architecture
+
+Modora is a **multi-tenant, modular business platform** (Arabic/English, RTL/LTR) built as a **Modular Monolith**.
+
+- Authoritative specs: `BUSINESS_EXAMPLES.md`, `MODORA_CODING_RESTRICTIONS.md`, `Modora_Platform_Blueprint_AR.pdf`.
+- Planned layout (scaffold only when requested):
+  - `apps/<domain>/`: separate `domain/`, `application/`, `infrastructure/`, and `api/` packages as described below.
+  - Core domains: `identity`, `workspaces`, `catalog`, `booking`, `customers`, `crm`, `payments` (with `gateways/`), `billing`, `orders`, `legal`.
+  - `frontend/`: React + TypeScript + Vite + React Query (AR/EN, RTL/LTR).
+  - `docs/`: `architecture.md`, `decisions/`, `development.md`, `project-status.md`.
+
+### Mandatory backend layer boundaries
+
+Apply layered Domain-Driven Design to every new backend capability. Read [Layer Responsibilities](docs/architecture.md#layer-responsibilities) before planning, implementing, or reviewing backend changes, including `speckit-implement`.
+
+- **Domain** (`domain/`) owns business rules, invariants, and state transitions. Keep it independent of Django, DRF, Celery, databases, and external providers.
+- **Application** (`application/`) owns use cases, authorization, transactions, and scoped reads. It calls domain rules and uses the module's Django models directly where suitable. Define small application-owned interfaces for external operations that need adapters.
+- **Infrastructure** (`infrastructure/` or an existing adapter package such as `gateways/`) owns provider SDKs and integrations such as SMTP, Redis, and cryptographic storage. Bind concrete adapters to application interfaces in module wiring such as `bootstrap.py`. Keep business decisions and HTTP handling in their respective layers.
+- **API** (`api/`) translates HTTP input and output, authenticates callers, invokes application use cases or reads, and maps application errors to API responses. Views and serializers must never import domain, ORM models, or infrastructure adapters directly.
+- **Other entry points** (`tasks.py`, admin actions, and commands) delegate to the same application use cases. Keep Django model declarations and migrations at the app root for discovery. Keep database constraints there and use direct ORM access from the application layer. Create only the packages and interfaces needed by the feature.
+
+## 2. Technology Stack
+
+- **Backend:** Python 3.12, Django, Django REST Framework, PostgreSQL, Redis, Celery/Beat.
+- **Frontend:** React, TypeScript, Vite, React Query.
+- **Infrastructure:** Docker, Docker Compose, Nginx, GitHub Actions.
+- **AI / Quality Tooling:** `rtk`, `code-review-graph`, `rg`, `fd`, `jq`, `ruff`, `pytest`, `playwright`, `pre-commit`, `gitleaks`, `hadolint`, `shellcheck`, `pip-audit`.
+
+## 3. Essential Commands
+
+- Quality gates: `pre-commit run --all-files`
+- Python lint / format: `ruff check .` | `ruff format --check .`
+- Tests: `rtk pytest` (use unfiltered `pytest` when debugging failures)
+- Secrets / infra: `gitleaks detect --no-git --source . --redact` | `shellcheck <script>` | `hadolint <Dockerfile>` | `pip-audit`
+- Search: `rg <pattern>` (respects `.rgignore`) | `fd <name>` | `jq <filter>`
+
+## 4. Mandatory Engineering Principles
+
+1. Prefer simple and maintainable solutions.
+2. Avoid over-engineering and speculative infrastructure.
+3. Apply the mandatory backend layer boundaries above.
+4. Use another module's application interface to preserve its invariants and data ownership.
+5. Never place business logic directly inside API views or serializers.
+6. Use meaningful, concise function names (`snake_case` in Python).
+7. Each function must have a clearly defined, cohesive responsibility.
+8. Bound memory usage and resource consumption (paginate, stream/batch, pass IDs to workers).
+9. Prevent N+1 queries (`select_related`, `prefetch_related`, DB-side filtering/aggregation, query-count tests).
+10. Protect against race conditions and conflicting operations using PostgreSQL constraints, locking, or conditional atomic updates.
+11. Make critical operations idempotent with tenant-scoped durable idempotency keys and request fingerprints.
+12. Keep transaction boundaries short; never hold DB locks during external HTTP calls or email.
+13. Support interchangeable payment gateway adapters (`PaymentService` -> `PaymentReference` -> `PaymentGateway` -> `XCashAdapter`/`EasyCashAdapter`).
+14. Enforce secure server-side session management (idle + absolute expiry, rotation, revocation).
+15. Apply shared server-side rate limiting (e.g., Redis) for abuse-sensitive and expensive endpoints.
+16. Never introduce unnecessary abstractions, generic base layers, or premature microservices.
+17. Validate changes through automated tests (real PostgreSQL `TransactionTestCase` for locking/concurrency).
+18. Never assume code is correct without running verification and citing evidence.
+19. Preserve existing functionality and customer data unless a change is explicitly requested.
+20. Use the smallest relevant context necessary to complete a task.
+
+## 5. Security & Multi-Tenancy Constraints
+
+- Scope every tenant-owned query, selector, cache key, task, and media access to the authorized workspace (and branch/department when applicable).
+- Enforce RBAC and module entitlements on the backend; UI visibility is never authorization.
+- Never commit or log secrets, API keys, tokens, session cookies, passwords, or raw card data.
+- Never connect to production databases or deploy without explicit user authorization.
+- Payment and booking states are separate; a redirect or pending checkout is not proof of payment.
+
+## 6. Token & Context Optimization
+
+- Prefer `rtk` for verbose CLI commands (`rtk git status`, `rtk git diff`, `rtk pytest`).
+- Prefer `rg`, `fd`, and `jq` for targeted lookups instead of reading whole files or scanning the entire repo.
+- Use `code-review-graph` MCP for impact analysis, dependency tracing, and review once application code exists.
+- Inspect Git diffs instead of repeatedly reading unchanged files.
+- Always retrieve complete, unfiltered output when debugging errors or verifying correctness.
+- Load detailed docs and skill `references/` only on demand.
+
+## 7. Git & Multi-Agent Workflow
+
+- Default branch: `main`. Use feature branches and concise, conventional commits (`feat:`, `fix:`, `chore:`, `docs:`, `test:`).
+- Completed planning, documentation, and scaffolding work may be proposed for commit after its acceptance checks pass. Commit only with explicit user approval. Product feature commits require end-to-end implementation and passing acceptance checks.
+- Use one agent for simple tasks. Spawn subagents only for independent or specialized workloads.
+- For parallel implementation: use separate Git worktrees/branches, define explicit file ownership, prevent concurrent edits to the same files, and run integration tests before merging.
+- Hooks must never auto-push, deploy, delete files, or run destructive DB commands.
+
+## 8. Selecting & Invoking Agent Skills
+
+Load only the skill(s) relevant to the current task:
+
+- **Project skills (`.agents/skills/`):**
+  - `token-optimization` — compact CLI output, targeted search, code graph workflow.
+  - `modora-architecture` — modular monolith boundaries, DDD, simplicity.
+  - `django-drf-backend` — Django/DRF views/serializers, Celery/Redis tasks, migrations.
+  - `booking-concurrency-idempotency` — exclusive/capacity booking, race prevention, customer policy, idempotency.
+  - `payment-gateway-abstraction` — Strategy + Adapter payments, XCash/Easy Cash, webhooks.
+  - `multi-tenancy-security` — tenant isolation, RBAC, entitlements, sessions, rate limiting, OWASP.
+  - `postgres-performance` — N+1 prevention, indexes, `EXPLAIN ANALYZE`, bounded memory.
+  - `modora-testing-qa` — 18 mandatory scenarios, PostgreSQL concurrency tests, Playwright E2E.
+  - `devops-deployment` — Docker, Compose, Nginx, GitHub Actions, backups, zero-downtime.
+  - `multi-agent-git-workflow` — worktrees, PR reviews, context compression, `docs/` memory.
+- **Reuse global skills (`~/.agents/skills/`)** when applicable: `api-design-principles`, `architecture-decision-records`, `code-review-excellence`, `frontend-design`, `vercel-react-best-practices`, `vercel-composition-patterns`, `fixing-accessibility`, `web-design-guidelines`.
+
+### Spec Kit task handoff
+
+Write future `tasks.md` files so an implementing agent with low reasoning effort can follow them in order without inferring missing decisions.
+
+- Keep sequential task IDs in execution order and group work by user story. Name exact prerequisite task IDs and blocking phase checkpoints. Mark `[P]` only for tasks that can run independently in different files after their prerequisites.
+- Give each task one cohesive outcome, exact repository-relative file paths, and the contract, rule or state change it implements. Break broad work such as implementing authentication into ordered tasks with explicit behavior, boundary cases and expected error outcomes where applicable.
+- Give each task a concrete completion check. Use an existing test command or a precisely described expected result. Provide runnable commands at each verification checkpoint and tie them to the applicable acceptance criteria.
+- Resolve implementation decisions in the plan, data model and contracts before generating tasks. Reference the relevant sections from the tasks so the implementing agent can look up exact inputs, outputs and invariants.
+
+## Current Spec Kit Plan
+
+- `004-ci-isolated-staging` plans GitHub Actions CI, per-run Compose database isolation, and a private Nginx staging shell. The operator uses GitHub CLI to read CI run evidence. See `specs/004-ci-isolated-staging/plan.md`.
+
+- `005-account-registration` plans P1.01 signed-out bilingual registration, a unique platform identity, and transactional email verification. See `specs/005-account-registration/plan.md` and `specs/005-account-registration/tasks.md`.
+
+- `006-account-sessions` plans P1.02 bilingual sign-in, server-side expiry and session revocation. See `specs/006-account-sessions/plan.md` and follow the execution order in `specs/006-account-sessions/tasks.md`.
+
+- `007-account-recovery` plans P1.03 bilingual password reset, account-scoped session revocation and private reset email. See `specs/007-account-recovery/plan.md` and follow the execution order in `specs/007-account-recovery/tasks.md`.
+
+- `008-workspace-provisioning` plans P1.04 browser-based creation of one owned workspace with an active owner membership, durable retries, and a transactional creation event. See `specs/008-workspace-provisioning/plan.md` and follow the execution order in `specs/008-workspace-provisioning/tasks.md`.
+
+- `009-workspace-settings` plans P1.05 owner-only management of workspace language, currency and time zone, with stale-edit protection and transactional update events. See `specs/009-workspace-settings/plan.md` and follow the execution order in `specs/009-workspace-settings/tasks.md`.
+
+- `010-membership-permissions` plans P1.06 workspace membership and role permission resolution for owned discovery and settings. See `specs/010-membership-permissions/plan.md` and follow the execution order in `specs/010-membership-permissions/tasks.md`.
+
+- `011-module-entitlements` plans P1.07 workspace module access checks and transaction-bound Service Catalog limits. See `specs/011-module-entitlements/plan.md` and follow the execution order in `specs/011-module-entitlements/tasks.md`.
+
+- `012-scoped-audit-history` plans P1.08 private, transactional audit capture for workspace creation and settings changes. See `specs/012-scoped-audit-history/plan.md` and follow the execution order in `specs/012-scoped-audit-history/tasks.md`.
+
+- `013-workspace-credentials` plans P2.01 scoped credential issuance, self-inspection, rotation and revocation. See `specs/013-workspace-credentials/plan.md` and follow the execution order in `specs/013-workspace-credentials/tasks.md`.
+
+## Active Technologies
+
+- `cryptography` is planned for protecting pending registration codes in P1.01.
+
+## Recent Changes
+
+- `008-workspace-provisioning` adds the P1.04 specification, plan, contracts and dependency-ordered tasks.
+
+- `007-account-recovery` adds the P1.03 specification, plan and dependency-ordered tasks using the existing stack.
+- `006-account-sessions` adds the P1.02 specification, plan and dependency-ordered tasks using the existing stack.
+- `005-account-registration` adds the registration plan and implementation tasks.

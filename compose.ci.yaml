@@ -1,0 +1,42 @@
+services:
+  verify:
+    labels:
+      modora.owner: ${MODORA_OWNER:?}
+    build:
+      context: .
+      target: verification
+    image: ${COMPOSE_PROJECT_NAME}-verify:local
+    environment:
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?}
+      POSTGRES_DB: ${POSTGRES_DB:?}
+      POSTGRES_USER: ${POSTGRES_USER:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_HOST: postgres
+      REDIS_CACHE_URL: redis://redis:6379/1
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/2
+      MODORA_TEST_PROJECT: ${COMPOSE_PROJECT_NAME}
+  postgres:
+    labels:
+      modora.owner: ${MODORA_OWNER:?}
+  redis:
+    labels:
+      modora.owner: ${MODORA_OWNER:?}
+  migrate:
+    labels:
+      modora.owner: ${MODORA_OWNER:?}
+  web:
+    ports: !reset []
+    labels:
+      modora.owner: ${MODORA_OWNER:?}
+  worker:
+    labels:
+      modora.owner: ${MODORA_OWNER:?}
+networks:
+  default:
+    labels:
+      modora.owner: ${MODORA_OWNER:?}
+volumes:
+  postgres_data:
+    labels:
+      modora.owner: ${MODORA_OWNER:?}

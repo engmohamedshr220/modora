@@ -1,6 +1,6 @@
 # Modora feature roadmap
 
-[Progress and release evidence](project-status.md) · [Architecture](architecture.md) · [Engineering rules](../MODORA_CODING_RESTRICTIONS.md)
+[Progress and release evidence](project-status.md) · [Architecture and local engineering references](architecture.md)
 
 Build reusable domain features in a modular monolith. Business examples exercise combinations of features. Every example advertised as available must work through the product and a documented Developer API with signed outbound webhooks. This requirement applies from the first release and supersedes any later integration phase in the original launch sequence.
 
@@ -187,18 +187,18 @@ Requires P6 and P7. Apply privacy review before live use.
 
 ## Developer contract coverage
 
-These are proposed contract families. Finalize precise fields, scopes, errors and event versions in each feature spec. Add operations and events for every supported business transition.
+These are proposed contract families governed by the [contract conventions](contract-conventions.md). Finalize precise fields, scopes, errors and event versions in each feature spec. Add operations and events for every supported business transition.
 
 | Capability | External operations under /v1 | Representative outbound events |
 | --- | --- | --- |
 | Workspace and team | Read settings, update allowed fields, manage authorized memberships | workspace.updated, membership.revoked |
 | Profile and catalog | Read published profiles, manage services, locations and assignments | profile.published, profile.unpublished, service.updated, provider.assigned |
-| Customers | Search, create and update permitted contacts | contact.created, contact.updated |
-| Scheduling | Manage schedules and exceptions, query availability | schedule.updated, exception.created |
-| Appointments | Create, retrieve, list, confirm, decline, reschedule, cancel and record outcomes | booking.created, booking.confirmed, booking.declined, booking.rescheduled, booking.cancelled, booking.completed, booking.no_show |
-| Resources and capacity | Query resources, create holds, confirm and release | resource.updated, hold.created, hold.expired, capacity.changed |
+| Customers | Search, create and update permitted contacts | customer.created, customer.updated |
+| Scheduling | Manage schedules and exceptions, query availability | schedule.updated, schedule_exception.created |
+| Appointments | Create, retrieve, list, confirm, decline, reschedule, cancel and record outcomes | appointment.created, appointment.confirmed, appointment.declined, appointment.rescheduled, appointment.cancelled, appointment.checked_in, appointment.completed, appointment.no_show |
+| Resources and capacity | Query resources, create holds, confirm and release | resource.updated, capacity_booking.held, capacity_booking.expired, occurrence.capacity_changed |
 | CRM | Manage leads, deals and follow-ups | lead.created, deal.stage_changed |
-| Payments and billing | Create checkout, read payment state, request refunds, retrieve invoices | payment.succeeded, payment.refunded, invoice.issued |
+| Payments and billing | Create checkout, read payment state, request refunds, retrieve invoices | payment.succeeded, payment.refunded, billing_record.issued |
 | Menu and orders | Read menu, submit and track orders | menu.updated, order.completed |
 | Cases and organizations | Access permitted case metadata, assignments and authorized availability | case.updated, assignment.changed, waitlist.updated |
 
@@ -212,4 +212,4 @@ These are proposed contract families. Finalize precise fields, scopes, errors an
 
 ## Source references
 
-See the [blueprint](../Modora_Platform_Blueprint_AR.pdf) pages 5, 10, 23–26 and the [business examples](../BUSINESS_EXAMPLES.md) sections 7–13. The feature IDs in this roadmap are the tracking keys for this plan.
+The local project references are the blueprint (`Modora_Platform_Blueprint_AR.pdf`, pages 5, 10, 23–26) and the business examples (`BUSINESS_EXAMPLES.md`, sections 7–13). The feature IDs in this roadmap are the tracking keys for this plan.

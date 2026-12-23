@@ -1,0 +1,48 @@
+services:
+  postgres:
+    labels:
+      modora.owner: ${MODORA_OWNER:?}
+  redis:
+    labels:
+      modora.owner: ${MODORA_OWNER:?}
+  migrate:
+    labels:
+      modora.owner: ${MODORA_OWNER:?}
+  web:
+    ports: !reset []
+    environment:
+      REGISTRATION_ORIGIN: http://127.0.0.1:${MODORA_STAGING_PORT:?}
+      REGISTRATION_TRUST_PROXY: "1"
+      PLATFORM_SESSION_ALLOW_LOOPBACK_HTTP: "1"
+    labels:
+      modora.owner: ${MODORA_OWNER:?}
+  worker:
+    labels:
+      modora.owner: ${MODORA_OWNER:?}
+  shell:
+    build:
+      context: .
+      dockerfile: deploy/staging/Dockerfile
+    image: ${COMPOSE_PROJECT_NAME}-shell:local
+    ports:
+      - "127.0.0.1:${MODORA_STAGING_PORT:?}:8080"
+    volumes:
+      - type: bind
+        source: ${MODORA_REVIEWERS_FILE:?}
+        target: /run/secrets/reviewers
+        read_only: true
+    labels:
+      modora.owner: ${MODORA_OWNER:?}
+    depends_on:
+      web:
+        condition: service_healthy
+      worker:
+        condition: service_healthy
+networks:
+  default:
+    labels:
+      modora.owner: ${MODORA_OWNER:?}
+volumes:
+  postgres_data:
+    labels:
+      modora.owner: ${MODORA_OWNER:?}

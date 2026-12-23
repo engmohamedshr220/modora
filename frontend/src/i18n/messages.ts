@@ -1,0 +1,177 @@
+export const locales = ["en", "ar"] as const;
+export type Locale = (typeof locales)[number];
+
+export const directions = {
+  en: "ltr",
+  ar: "rtl",
+} as const satisfies Record<Locale, "ltr" | "rtl">;
+
+type Messages = {
+  heading: string;
+  title: string;
+  languageLabel: string;
+};
+
+export const messages = {
+  en: { heading: "Home", title: "Modora | Home", languageLabel: "Language" },
+  ar: {
+    heading: "الرئيسية",
+    title: "Modora | الرئيسية",
+    languageLabel: "اللغة",
+  },
+} as const satisfies Record<Locale, Messages>;
+
+export const registrationMessages = {
+  en: {
+    title: "Modora | Register",
+    heading: "Create an account",
+    link: "Create an account",
+    email: "Email address",
+    request: "Send verification code",
+    code: "Verification code",
+    password: "Password",
+    guidance: "Use 15–128 characters. Spaces are allowed.",
+    complete: "Verify account",
+    resend: "Resend code",
+    correct: "Change email",
+    verified: "Account verified",
+    done: "Your account is ready. Return to the home page.",
+    home: "Home",
+    sent: "If eligible, a code will be sent to your email.",
+    wait: "Please wait before requesting another code.",
+    invalid: "The code is invalid or expired. Request a new code.",
+    passwordError:
+      "Choose a password of 15–128 characters that is not common or similar to your email.",
+    emailError: "Enter a valid email address.",
+    unavailable: "Registration is temporarily unavailable. Try again later.",
+    failure: "The request could not be completed. Please try again.",
+    busy: "Please wait…",
+  },
+  ar: {
+    title: "مودورا | إنشاء حساب",
+    heading: "إنشاء حساب",
+    link: "إنشاء حساب",
+    email: "البريد الإلكتروني",
+    request: "إرسال رمز التحقق",
+    code: "رمز التحقق",
+    password: "كلمة المرور",
+    guidance: "استخدم من 15 إلى 128 حرفاً. المسافات مسموحة.",
+    complete: "التحقق من الحساب",
+    resend: "إعادة إرسال الرمز",
+    correct: "تغيير البريد الإلكتروني",
+    verified: "تم التحقق من الحساب",
+    done: "حسابك جاهز. عد إلى الصفحة الرئيسية.",
+    home: "الرئيسية",
+    sent: "سيصلك رمز إذا كان العنوان مؤهلاً.",
+    wait: "يرجى الانتظار قبل طلب رمز آخر.",
+    invalid: "الرمز غير صالح أو منتهي الصلاحية. اطلب رمزاً جديداً.",
+    passwordError:
+      "اختر كلمة مرور من 15 إلى 128 حرفاً غير شائعة وغير مشابهة لبريدك.",
+    emailError: "أدخل بريداً إلكترونياً صالحاً.",
+    unavailable: "التسجيل غير متاح مؤقتاً. حاول لاحقاً.",
+    failure: "تعذر إكمال الطلب. حاول مجدداً.",
+    busy: "يرجى الانتظار…",
+  },
+} as const;
+
+export const sessionMessages = {
+  en: {
+    signInTitle: "Modora | Sign in",
+    accountTitle: "Modora | Account",
+    signIn: "Sign in",
+    account: "Your account",
+    email: "Email address",
+    password: "Password",
+    invalid: "Email or password is incorrect.",
+    unavailable: "Your session could not be checked. Please try again.",
+    failure: "The request could not be completed. Please try again.",
+    limited: "Please wait before trying again.",
+    retry: "Retry",
+    busy: "Please wait…",
+    stay: "Stay signed in",
+    signOut: "Sign out",
+    signOutAll: "Sign out everywhere",
+    confirmTitle: "Sign out everywhere?",
+    confirmText: "This will end all sessions for your account.",
+    cancel: "Cancel",
+    confirm: "Confirm",
+  },
+  ar: {
+    signInTitle: "مودورا | تسجيل الدخول",
+    accountTitle: "مودورا | حسابك",
+    signIn: "تسجيل الدخول",
+    account: "حسابك",
+    email: "البريد الإلكتروني",
+    password: "كلمة المرور",
+    invalid: "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
+    unavailable: "تعذر التحقق من جلستك. حاول مجدداً.",
+    failure: "تعذر إكمال الطلب. حاول مجدداً.",
+    limited: "يرجى الانتظار قبل المحاولة مجدداً.",
+    retry: "إعادة المحاولة",
+    busy: "يرجى الانتظار…",
+    stay: "البقاء مسجلاً للدخول",
+    signOut: "تسجيل الخروج",
+    signOutAll: "تسجيل الخروج من كل الأجهزة",
+    confirmTitle: "تسجيل الخروج من كل الأجهزة؟",
+    confirmText: "سيؤدي هذا إلى إنهاء جميع جلسات حسابك.",
+    cancel: "إلغاء",
+    confirm: "تأكيد",
+  },
+} as const;
+
+export const recoveryMessages = {
+  en: {
+    title: "Modora | Account recovery",
+    heading: "Recover your account",
+    link: "Forgot password?",
+    email: "Email address",
+    request: "Send recovery code",
+    sent: "If this address is eligible, a code will arrive by email.",
+    code: "Recovery code",
+    password: "New password",
+    confirmation: "Confirm password",
+    guidance: "Use 15–128 characters. Spaces are allowed.",
+    complete: "Reset password",
+    invalid: "Check the code or request another one.",
+    mismatch: "The passwords do not match.",
+    passwordError:
+      "Choose a different password of 15–128 characters that is not common or similar to your email.",
+    emailError: "Enter a valid email address.",
+    failure: "Recovery is temporarily unavailable. Please try again.",
+    limited: "Please wait before trying again.",
+    busy: "Please wait…",
+    success: "Password reset",
+    done: "Your password was changed. Sign in to continue.",
+    signIn: "Sign in",
+    resend: "Send another code",
+    edit: "Change email address",
+    wait: "Wait before requesting another code.",
+  },
+  ar: {
+    title: "مودورا | استعادة الحساب",
+    heading: "استعادة حسابك",
+    link: "نسيت كلمة المرور؟",
+    email: "البريد الإلكتروني",
+    request: "إرسال رمز الاستعادة",
+    sent: "إذا كان العنوان مؤهلاً، سيصلك رمز عبر البريد الإلكتروني.",
+    code: "رمز الاستعادة",
+    password: "كلمة المرور الجديدة",
+    confirmation: "تأكيد كلمة المرور",
+    guidance: "استخدم من 15 إلى 128 حرفاً. المسافات مسموحة.",
+    complete: "إعادة تعيين كلمة المرور",
+    invalid: "تحقق من الرمز أو اطلب رمزاً آخر.",
+    mismatch: "كلمتا المرور غير متطابقتين.",
+    passwordError:
+      "اختر كلمة مرور مختلفة من 15 إلى 128 حرفاً غير شائعة وغير مشابهة لبريدك.",
+    emailError: "أدخل بريداً إلكترونياً صالحاً.",
+    failure: "استعادة الحساب غير متاحة مؤقتاً. حاول مجدداً.",
+    limited: "يرجى الانتظار قبل المحاولة مجدداً.",
+    busy: "يرجى الانتظار…",
+    success: "تم تغيير كلمة المرور",
+    done: "تم تغيير كلمة المرور. سجل الدخول للمتابعة.",
+    signIn: "تسجيل الدخول",
+    resend: "إرسال رمز آخر",
+    edit: "تغيير البريد الإلكتروني",
+    wait: "يرجى الانتظار قبل طلب رمز آخر.",
+  },
+} as const satisfies Record<Locale, Record<string, string>>;

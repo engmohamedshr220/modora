@@ -1,0 +1,254 @@
+openapi: 3.1.0
+info:
+  title: Modora account recovery browser contract
+  version: 1.0.0
+  description: Same-origin platform identity operations for the Modora browser UI.
+servers:
+  - url: /
+paths:
+  /v1/identity/recovery/request:
+    post:
+      operationId: requestAccountRecovery
+      summary: Request a password recovery code
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/Language'
+      requestBody:
+        $ref: '#/components/requestBodies/Address'
+      responses:
+        '202':
+          $ref: '#/components/responses/Accepted'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '405':
+          $ref: '#/components/responses/Method'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/WrongMedia'
+        '429':
+          $ref: '#/components/responses/Limited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /v1/identity/recovery/resend:
+    post:
+      operationId: resendAccountRecovery
+      summary: Request a replacement password recovery code
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/Language'
+      requestBody:
+        $ref: '#/components/requestBodies/Address'
+      responses:
+        '202':
+          $ref: '#/components/responses/Accepted'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '405':
+          $ref: '#/components/responses/Method'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/WrongMedia'
+        '429':
+          $ref: '#/components/responses/Limited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /v1/identity/recovery/complete:
+    post:
+      operationId: completeAccountRecovery
+      summary: Reset the password with a current recovery code
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/Language'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Completion'
+      responses:
+        '200':
+          description: Password reset committed and existing platform sessions revoked.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                additionalProperties: false
+                properties:
+                  status:
+                    const: password_reset
+        '400':
+          $ref: '#/components/responses/InvalidCompletion'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '405':
+          $ref: '#/components/responses/Method'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/WrongMedia'
+        '429':
+          $ref: '#/components/responses/Limited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+components:
+  parameters:
+    CsrfToken:
+      name: X-CSRFToken
+      in: header
+      required: true
+      description: Same-origin proof from GET /v1/identity/sessions/csrf.
+      schema:
+        type: string
+    Language:
+      name: Accept-Language
+      in: header
+      schema:
+        type: string
+        examples: [ar, en]
+  requestBodies:
+    Address:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [email]
+            additionalProperties: false
+            properties:
+              email:
+                $ref: '#/components/schemas/Address'
+  schemas:
+    Address:
+      type: string
+      maxLength: 254
+      description: Platform email. Surrounding whitespace is removed during canonicalization.
+    Completion:
+      type: object
+      required: [email, code, password, password_confirmation]
+      additionalProperties: false
+      properties:
+        email:
+          $ref: '#/components/schemas/Address'
+        code:
+          type: string
+          maxLength: 64
+          writeOnly: true
+        password:
+          type: string
+          maxLength: 256
+          writeOnly: true
+        password_confirmation:
+          type: string
+          maxLength: 256
+          writeOnly: true
+    Problem:
+      type: object
+      required: [type, title, status, code, detail, request_id]
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        code:
+          type: string
+        detail:
+          type: string
+        request_id:
+          type: string
+          format: uuid
+  responses:
+    Accepted:
+      description: Generic acknowledgement for every account state.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [status]
+            additionalProperties: false
+            properties:
+              status:
+                const: accepted
+    InvalidRequest:
+      description: Request body or email failed validation.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    InvalidCompletion:
+      description: Request, recovery code, password, or confirmation failed validation.
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Problem'
+              - properties:
+                  code:
+                    enum: [validation_error, invalid_recovery_code, password_confirmation_mismatch, invalid_recovery_password]
+    Forbidden:
+      description: Platform identity browser access control rejected the action.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Method:
+      description: Use POST.
+      headers:
+        Allow:
+          schema:
+            const: POST
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    TooLarge:
+      description: The body exceeds the 8,192-byte cap.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    WrongMedia:
+      description: Content-Type must be application/json.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Limited:
+      description: Wait until retry is allowed.
+      headers:
+        Retry-After:
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Internal:
+      description: Redacted unexpected error.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unavailable:
+      description: A required recovery dependency is unavailable.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'

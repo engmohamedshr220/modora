@@ -1,0 +1,99 @@
+name: P0.04 CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Record candidate
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "Revision $GITHUB_SHA, run $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT, event $GITHUB_EVENT_NAME"
+          echo "### Candidate `$GITHUB_SHA` · run $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT" >> "$GITHUB_STEP_SUMMARY"
+          docker version --format '{{.Server.Version}}'
+          docker compose version
+      - uses: astral-sh/setup-uv@6b9c6063abd6010835644d4c2e1bef4cf5cd0fca
+        with:
+          version: "0.10.0"
+          enable-cache: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12.12"
+      - name: Infrastructure lint
+        run: |
+          docker run --rm -v "$PWD:/mnt:ro" hadolint/hadolint:v2.12.0 hadolint /mnt/Dockerfile /mnt/deploy/staging/Dockerfile
+          docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:v0.10.0 -x scripts/*.sh
+          docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.24.3 detect --no-git --source /repo --redact
+      - name: Locked dependency audit
+        run: |
+          uv export --locked --all-groups --no-emit-project --output-file "$RUNNER_TEMP/requirements.txt" > /dev/null
+          uv run --locked --all-groups pip-audit --disable-pip --no-deps -r "$RUNNER_TEMP/requirements.txt"
+      - name: Verify backend and PostgreSQL
+        run: bash scripts/verify-backend.sh
+      - name: Retry owned cleanup
+        if: always()
+        run: |
+          if [[ -n "${MODORA_CI_STATE:-}" && -d "$MODORA_CI_STATE" ]]; then
+            bash scripts/verify-backend.sh --cleanup "$MODORA_CI_STATE"
+          fi
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Record candidate
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "Revision $GITHUB_SHA, run $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT, event $GITHUB_EVENT_NAME"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: frontend/.nvmrc
+      - name: Install locked frontend
+        working-directory: frontend
+        run: |
+          node --version
+          npm --version
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Check frontend
+        working-directory: frontend
+        run: |
+          npm run format:check
+          npm run lint
+          npm run typecheck
+          npm run build
+          npm run test:e2e
+
+  required:
+    name: P0.04 required
+    if: always()
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Require every result
+        env:
+          BACKEND: ${{ needs.backend.result }}
+          FRONTEND: ${{ needs.frontend.result }}
+        run: bash scripts/required-result.sh "$BACKEND" "$FRONTEND"

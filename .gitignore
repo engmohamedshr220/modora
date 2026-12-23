@@ -43,14 +43,12 @@ secrets/
 # AI agent configs, setup reports & local reference specs
 .agents/
 .codex/
-AGENTS.md
 AI_ENVIRONMENT_SETUP_REPORT.md
 BUSINESS_EXAMPLES.md
 MODORA_CODING_RESTRICTIONS.md
 *.pdf
 .specify/
 .gemini/
-specs/
 # Logs
 *.log
 npm-debug.log*
