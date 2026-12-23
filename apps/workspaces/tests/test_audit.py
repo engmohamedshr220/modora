@@ -1,22 +1,24 @@
 from uuid import uuid4
 
 from django.db import DatabaseError, IntegrityError, connection, transaction
-from django.test import TransactionTestCase
+from django.test import Client, TransactionTestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
+from apps.identity.bootstrap import session_service
 from apps.workspaces.application.audit import (
     record_workspace_creation,
     record_workspace_settings_change,
 )
 from apps.workspaces.application.ports import Unavailable
 from apps.workspaces.models import Membership, Workspace, WorkspaceAuditEntry
-from apps.workspaces.tests.helpers import make_account
+from apps.workspaces.tests.helpers import make_account, service
+from apps.workspaces.tests.test_settings import settings_service
 
 
 class AuditWriterTests(TransactionTestCase):
     def setUp(self):
-        self.account, _, _ = make_account()
+        self.account, self.token, _ = make_account()
         now = timezone.now()
         self.workspace = Workspace.objects.create(
             owner=self.account,
@@ -114,3 +116,72 @@ class AuditWriterTests(TransactionTestCase):
         ):
             record_workspace_creation(self.workspace, self.member, request_id=None)
         self.assertFalse(WorkspaceAuditEntry.objects.exists())
+
+    @override_settings(
+        ALLOWED_HOSTS=["testserver"],
+        REGISTRATION_ORIGIN="http://testserver",
+        PLATFORM_SESSION_LOOPBACK_HTTP=True,
+        CSRF_COOKIE_SECURE=False,
+    )
+    def test_private_history_stays_scoped_and_preserves_actor(self):
+        request_id = uuid4()
+        with transaction.atomic():
+            record_workspace_creation(self.workspace, self.member, request_id=request_id)
+        _, other_token, _ = make_account()
+        other = service().create(other_token, "Other", "ar", "other", "local", request_id).body
+        settings = settings_service()
+        first = settings.read(self.token, self.workspace.pk)
+        second = settings.read(other_token, other["id"])
+        for token, workspace_id, snapshot in (
+            (self.token, self.workspace.pk, first),
+            (other_token, other["id"], second),
+        ):
+            settings.update_workspace_settings(
+                token, workspace_id, {"currency": "USD"}, snapshot.etag, "local", request_id
+            )
+        entries = list(WorkspaceAuditEntry.objects.order_by("id").values())
+        self.assertEqual(len(entries), 4)
+        expected_members = {member.workspace_id: member.pk for member in Membership.objects.all()}
+        for entry in entries:
+            self.assertEqual(
+                set(entry),
+                {
+                    "id",
+                    "workspace_id",
+                    "action",
+                    "actor_membership_id",
+                    "occurred_at",
+                    "request_id",
+                    "changed_fields",
+                },
+            )
+            self.assertEqual(entry["actor_membership_id"], expected_members[entry["workspace_id"]])
+            self.assertEqual(entry["request_id"], request_id)
+            self.assertEqual(
+                entry["changed_fields"],
+                [] if entry["action"] == "workspace.created" else ["currency"],
+            )
+        client = Client()
+        client.cookies["modora_session"] = self.token
+
+        def submit(workspace_id):
+            return client.patch(
+                "/v1/workspaces/current",
+                data='{"currency":"SAR"}',
+                content_type="application/json",
+                HTTP_MODORA_WORKSPACE=str(workspace_id),
+                HTTP_ORIGIN="http://testserver",
+                HTTP_IF_MATCH=first.etag,
+            )
+
+        cross, unknown = submit(other["id"]), submit(uuid4())
+        self.assertEqual((cross.status_code, unknown.status_code), (404, 404))
+        cross_body, unknown_body = cross.json(), unknown.json()
+        cross_body.pop("request_id")
+        unknown_body.pop("request_id")
+        self.assertEqual(cross_body, unknown_body)
+        Membership.objects.filter(pk=self.member.pk).update(status="inactive")
+        self.assertEqual(submit(self.workspace.pk).status_code, 404)
+        session_service().revoke_current(self.token)
+        self.assertEqual(submit(self.workspace.pk).status_code, 401)
+        self.assertEqual(list(WorkspaceAuditEntry.objects.order_by("id").values()), entries)

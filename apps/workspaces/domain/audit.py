@@ -5,11 +5,14 @@ AUDITED_SETTINGS = frozenset({"currency", "default_locale", "time_zone"})
 
 def normalize_changed_fields(changed_fields):
     try:
-        fields = list(changed_fields)
+        fields = iter(changed_fields)
     except TypeError as error:
         raise ValueError("Invalid changed fields.") from error
-    if not fields or any(
-        not isinstance(field, str) or field not in AUDITED_SETTINGS for field in fields
-    ):
+    names = set()
+    for field in fields:
+        if not isinstance(field, str) or field not in AUDITED_SETTINGS:
+            raise ValueError("Invalid changed fields.")
+        names.add(field)
+    if not names:
         raise ValueError("Invalid changed fields.")
-    return sorted(set(fields))
+    return sorted(names)

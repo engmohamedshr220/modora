@@ -3,7 +3,7 @@
 [Feature roadmap](roadmap.md) · [Development environment](development.md)
 
 **Baseline review** 2026-12-20\
-**Current phase** P1.06 workspace membership and role permissions implemented and locally verified.\
+**Current phase** P1.08 scoped audit history implemented and locally verified.\
 **Next delivery gate** Complete hosted P0.04 acceptance and the authorized staging rehearsal. P0.01 owner review remains pending.\
 **Locally verified identity work** [P1.01 Register and verify an account](../specs/005-account-registration/spec.md), [P1.02 Sign in, expire and revoke sessions](../specs/006-account-sessions/spec.md) and [P1.03 Recover account access](../specs/007-account-recovery/spec.md) have local acceptance evidence below.\
 **Locally verified workspace settings** [P1.05 Manage workspace locale, currency and time zone](../specs/009-workspace-settings/spec.md) has local acceptance evidence below.\
@@ -55,7 +55,7 @@ The local backend runtime is verified under P0.02. Product APIs, webhooks and pr
 | P1.05 | Manage locale, currency and time zone | Planned | — | — | — | Transactional update event planned. Signed delivery is P2. | — | [Spec](../specs/009-workspace-settings/spec.md), [plan](../specs/009-workspace-settings/plan.md) and [tasks](../specs/009-workspace-settings/tasks.md). |
 | P1.06 | Resolve membership and role permissions | Locally verified | Shared workspace role rules and scoped membership checks | Pass | Existing private discovery and settings routes | Settings edits retain the P1.05 event. | PostgreSQL, Redis and Chromium | [Evidence](#p106-membership-and-role-permission-evidence). [Spec](../specs/010-membership-permissions/spec.md), [plan](../specs/010-membership-permissions/plan.md) and [tasks](../specs/010-membership-permissions/tasks.md). |
 | P1.07 | Check module entitlements and limits | Planned | Scoped grant storage, module decisions and transactional capacity checks | Existing core workspace flows | Workspaces application contract | N/A (checks have no event) | Pending | [Spec](../specs/011-module-entitlements/spec.md), [plan](../specs/011-module-entitlements/plan.md) and [tasks](../specs/011-module-entitlements/tasks.md). |
-| P1.08 | Record scoped audit history | Planned | Workspace-scoped creation and settings audit entries | Existing workspace flows | Internal capture | Existing creation and settings events | Pending | [Spec](../specs/012-scoped-audit-history/spec.md), [plan](../specs/012-scoped-audit-history/plan.md) and [tasks](../specs/012-scoped-audit-history/tasks.md). |
+| P1.08 | Record scoped audit history | Locally verified | Workspace-scoped creation and settings audit entries | Existing workspace flows | Internal capture | Existing creation and settings events | PostgreSQL and Redis | [Evidence](#p108-scoped-audit-history-evidence). [Spec](../specs/012-scoped-audit-history/spec.md), [plan](../specs/012-scoped-audit-history/plan.md) and [tasks](../specs/012-scoped-audit-history/tasks.md). |
 
 ### P2 — Developer access and event delivery
 
@@ -392,3 +392,39 @@ tests, Ruff, migration drift and runtime probes. `pre-commit run --all-files`
 passed applicable hooks; file hooks skipped untracked files. Ruff was also run
 explicitly against the workspace files and migration upgrade test. This is local
 application contract evidence; no hosted or staging run was performed.
+
+## P1.08 scoped audit history evidence
+
+2026-12-23, local working tree on `013-workspace-credentials`, based on
+`35eb999`. Verification used Python 3.12, an invocation owned disposable Docker
+Compose project, PostgreSQL, Redis and synthetic workspaces.
+
+| Criterion | Local evidence |
+| --- | --- |
+| SC-001 | Creation, replay and competing PostgreSQL requests produced one entry attributed to the new owner and original request. |
+| SC-002 | Settings tests verified exact changed names, reversal, no-op and rejected requests. Concurrent submissions recorded only the winning change. |
+| SC-003 | Both browser contracts returned sanitized 503 responses on insert failure. Failures after real inserts rolled back the mutation, event and audit; retries committed once. |
+| SC-004 | Two workspace histories retained their own actor IDs and approved fields. Cross-workspace, inactive membership and revoked session requests appended nothing. |
+| SC-005 | The additive migration preserved workspace, membership, entitlement, receipt and event values with no historical audit entries. A later settings change created one entry. |
+
+`python3 -m unittest apps.workspaces.tests.test_audit_policy` passed 2 tests.
+`bash scripts/verify-backend.sh` passed 144 Django tests, 15 staging contract
+tests, Ruff, migration drift and runtime probes. `pre-commit run --all-files`
+passed applicable hooks. The following command also checked the untracked
+Python files:
+
+```sh
+PATH="$PWD/.venv/bin:$PATH" pre-commit run --files \
+  apps/workspaces/models.py apps/workspaces/domain/audit.py \
+  apps/workspaces/application/audit.py apps/workspaces/application/database.py \
+  apps/workspaces/application/provisioning.py apps/workspaces/application/settings.py \
+  apps/workspaces/application/entitlements.py \
+  apps/workspaces/migrations/0003_workspaceauditentry.py \
+  apps/workspaces/tests/test_audit.py apps/workspaces/tests/test_audit_policy.py \
+  apps/workspaces/tests/test_provisioning_contract.py \
+  apps/workspaces/tests/test_provisioning_concurrency.py \
+  apps/workspaces/tests/test_settings.py apps/workspaces/tests/test_settings_contract.py \
+  apps/workspaces/tests/test_settings_concurrency.py tests/test_migration_upgrade.py
+```
+
+This evidence covers local execution only.

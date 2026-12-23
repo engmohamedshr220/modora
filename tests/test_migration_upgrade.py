@@ -291,3 +291,110 @@ class EntitlementUpgradeTests(TransactionTestCase):
             self.assertEqual(MigrationExecutor(connection).migration_plan(latest), [])
         finally:
             restore_latest_schema()
+
+
+class AuditUpgradeTests(TransactionTestCase):
+    def test_upgrade_preserves_history_and_captures_only_new_changes(self):
+        from apps.identity.bootstrap import session_service
+        from apps.identity.models import PlatformSession
+        from apps.integrations.models import Event
+        from apps.workspaces.models import (
+            Membership,
+            ProvisioningReceipt,
+            Workspace,
+            WorkspaceAuditEntry,
+            WorkspaceEntitlement,
+        )
+        from apps.workspaces.tests.test_settings import settings_service
+
+        previous = [("workspaces", "0002_workspaceentitlement"), ("integrations", "0001_initial")]
+        try:
+            executor = MigrationExecutor(connection)
+            executor.migrate(previous)
+            old = executor.loader.project_state(previous).apps
+            now = timezone.now()
+            user = get_user_model().objects.create(username="synthetic-audit-upgrade")
+            account = old.get_model("identity", "PlatformAccount").objects.create(
+                credential_id=user.pk,
+                email="audit-upgrade@example.com",
+                canonical_email="audit-upgrade@example.com",
+                verified_at=now,
+                created_at=now,
+                updated_at=now,
+            )
+            workspace = old.get_model("workspaces", "Workspace").objects.create(
+                owner_id=account.pk,
+                name="Synthetic",
+                default_locale="en",
+                currency="EGP",
+                time_zone="Africa/Cairo",
+                created_at=now,
+                updated_at=now,
+            )
+            member = old.get_model("workspaces", "Membership").objects.create(
+                workspace_id=workspace.pk,
+                user_id=account.pk,
+                role="owner",
+                status="active",
+                created_at=now,
+                updated_at=now,
+            )
+            entitlement = old.get_model("workspaces", "WorkspaceEntitlement").objects.create(
+                workspace_id=workspace.pk,
+                module_code="service_catalog",
+                is_enabled=True,
+                unit_limit=5,
+            )
+            receipt = old.get_model("workspaces", "ProvisioningReceipt").objects.create(
+                account_id=account.pk,
+                workspace_id=workspace.pk,
+                key_digest="a" * 64,
+                fingerprint="b" * 64,
+                response_body={"id": str(workspace.pk)},
+                created_at=now,
+            )
+            event = old.get_model("integrations", "Event").objects.create(
+                workspace_id=workspace.pk,
+                type="workspace.created",
+                version=1,
+                occurred_at=now,
+                actor_type="member",
+                actor_id=member.pk,
+                data={"object": "workspace"},
+            )
+            records = (
+                ("workspaces", "Workspace", Workspace, workspace),
+                ("workspaces", "Membership", Membership, member),
+                ("workspaces", "WorkspaceEntitlement", WorkspaceEntitlement, entitlement),
+                ("workspaces", "ProvisioningReceipt", ProvisioningReceipt, receipt),
+                ("integrations", "Event", Event, event),
+            )
+            snapshots = [
+                old.get_model(app, name).objects.values().get(pk=row.pk)
+                for app, name, _, row in records
+            ]
+            restore_latest_schema()
+            for (_, _, model, row), snapshot in zip(records, snapshots, strict=True):
+                self.assertEqual(model.objects.values().get(pk=row.pk), snapshot)
+            self.assertFalse(WorkspaceAuditEntry.objects.exists())
+
+            token, digest = session_service().tokens.create()
+            PlatformSession.objects.create(
+                account_id=account.pk,
+                token_digest=digest,
+                issued_at=now,
+                last_activity_at=now,
+                idle_expires_at=now + timedelta(minutes=15),
+                absolute_expires_at=now + timedelta(hours=8),
+            )
+            settings = settings_service()
+            snapshot = settings.read(token, workspace.pk)
+            settings.update_workspace_settings(
+                token, workspace.pk, {"currency": "USD"}, snapshot.etag, "local", None
+            )
+            entry = WorkspaceAuditEntry.objects.get(workspace_id=workspace.pk)
+            self.assertEqual(entry.action, "workspace.settings_updated")
+            self.assertEqual(entry.actor_membership_id, member.pk)
+            self.assertEqual(entry.changed_fields, ["currency"])
+        finally:
+            restore_latest_schema()

@@ -48,14 +48,14 @@ Run phases in order. Tasks marked `[P]` can run alongside other marked tasks in 
 
 **Independent test.** Two workspaces retain their own audit entries, and an upgrade preserves old data without fabricating historical entries. Covers FR-002, FR-003, FR-005, FR-006 and FR-007. Verify SC-004 and SC-005.
 
-- [ ] T015 [P] [US3] Add isolation and payload assertions to `apps/workspaces/tests/test_audit.py`. **Prerequisites** T007 and the Phase 4 checkpoint. **Done when** two workspace histories contain only their own membership IDs and the exact approved metadata and field lists. A cross-workspace request shares the existing unknown-workspace response shape, and a revoked session or lost membership authority appends nothing. Verify changing membership status preserves attribution on earlier entries.
-- [ ] T016 [P] [US3] Add the audit migration scenario in `tests/test_migration_upgrade.py`. **Prerequisites** T004 and the Phase 4 checkpoint. **Done when** upgrading from `workspaces.0002_workspaceentitlement` alongside `integrations.0001_initial` preserves historical workspace, membership, entitlement, receipt and event values and starts with zero audit rows. Verify a normal settings edit records one entry for a preexisting workspace without a creation entry. Restore the latest schema in the existing cleanup helper.
+- [X] T015 [P] [US3] Add isolation and payload assertions to `apps/workspaces/tests/test_audit.py`. **Prerequisites** T007 and the Phase 4 checkpoint. **Done when** two workspace histories contain only their own membership IDs and the exact approved metadata and field lists. A cross-workspace request shares the existing unknown-workspace response shape, and a revoked session or lost membership authority appends nothing. Verify changing membership status preserves attribution on earlier entries.
+- [X] T016 [P] [US3] Add the audit migration scenario in `tests/test_migration_upgrade.py`. **Prerequisites** T004 and the Phase 4 checkpoint. **Done when** upgrading from `workspaces.0002_workspaceentitlement` alongside `integrations.0001_initial` preserves historical workspace, membership, entitlement, receipt and event values and starts with zero audit rows. Verify a normal settings edit records one entry for a preexisting workspace without a creation entry. Restore the latest schema in the existing cleanup helper.
 
 **Blocking checkpoint.** Complete T015–T016 and run `bash scripts/verify-backend.sh` for SC-004, SC-005 and P1.04–P1.07 regression coverage.
 
 ## Phase 6 — Acceptance and evidence
 
-- [ ] T017 Run the full [quickstart](quickstart.md) and update the P1.08 row and evidence in `docs/project-status.md`. **Prerequisite** Phase 5 checkpoint. **Done when** the ledger records the working revision, exact local commands and SC-001–SC-005 results, including PostgreSQL and pre-commit checks.
+- [X] T017 Run the full [quickstart](quickstart.md) and update the P1.08 row and evidence in `docs/project-status.md`. **Prerequisite** Phase 5 checkpoint. **Done when** the ledger records the working revision, exact local commands and SC-001–SC-005 results, including PostgreSQL and pre-commit checks.
 
 ## Dependencies and implementation strategy
 
