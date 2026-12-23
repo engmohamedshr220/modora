@@ -26,6 +26,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--sessions", action="store_true")
     parser.add_argument("--recovery", action="store_true")
+    parser.add_argument("--workspace", action="store_true")
     args = parser.parse_args()
     docker, _, env = local_engine()
     node = shutil.which("node")
@@ -116,6 +117,9 @@ def main():
             browser_env.pop("MODORA_LIVE_SESSIONS", None)
             if args.sessions:
                 browser_env["MODORA_LIVE_SESSIONS"] = "1"
+            browser_env.pop("MODORA_LIVE_WORKSPACE", None)
+            if args.workspace:
+                browser_env["MODORA_LIVE_WORKSPACE"] = "1"
             vite_process = subprocess.Popen(  # noqa: S603
                 [node, "node_modules/vite/bin/vite.js", "--port", str(vite)],
                 cwd=ROOT / "frontend",
@@ -141,7 +145,7 @@ def main():
                 env=browser_env,
                 capture_output=True,
                 text=True,
-                timeout=480 if args.recovery else 240,
+                timeout=480 if args.recovery or args.workspace else 240,
                 check=False,
             )
             if result.returncode != 0:
@@ -173,12 +177,32 @@ def main():
                     "from django.contrib.auth import get_user_model; "
                     "assert PlatformAccount.objects.count() == 6; "
                     "assert get_user_model().objects.count() == 6; assert Session.objects.count() == 0; "
-                    "assert PlatformSession.objects.count() == 0; ",
+                    "assert PlatformSession.objects.count() == 0; "
+                    "from apps.workspaces.models import Workspace, Membership, ProvisioningReceipt; "
+                    "from apps.integrations.models import Event; "
+                    + (
+                        "assert Workspace.objects.count() == 2; "
+                        "assert Membership.objects.filter(role='owner',status='active',user_id=__import__('django').db.models.F('workspace__owner_id')).count() == 2; "
+                        "assert Event.objects.filter(type='workspace.created',actor_id=__import__('django').db.models.F('workspace__membership__id')).count() == 2; "
+                        "assert ProvisioningReceipt.objects.filter(account_id=__import__('django').db.models.F('workspace__owner_id')).count() == 2; "
+                        "assert Event.objects.filter(type='workspace.updated',actor_id=__import__('django').db.models.F('workspace__membership__id')).count() == 4; "
+                        "assert sorted(Event.objects.filter(type='workspace.updated').values('workspace_id').annotate(n=__import__('django').db.models.Count('id')).values_list('n',flat=True)) == [1,3]; "
+                        "assert Workspace.objects.filter(currency='USD',time_zone='Asia/Dubai').count() == 1; "
+                        "assert Workspace.objects.filter(currency='AED').count() == 1; "
+                        "assert Event.objects.count() == 6; assert ProvisioningReceipt.objects.count() == 2"
+                        if args.workspace
+                        else "assert Workspace.objects.count() == 0"
+                    ),
                 ],
                 env=env,
             )
             require(not counts.strip(), "Unexpected count output")
             print("Verified accounts: 6; credentials: 6; sessions: 0.", flush=True)
+            if args.workspace:
+                print(
+                    "Verified workspaces: 2; creation events: 2; update events: 4; receipts: 2.",
+                    flush=True,
+                )
         finally:
             if vite_process:
                 vite_process.terminate()

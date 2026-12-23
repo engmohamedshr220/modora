@@ -1,6 +1,10 @@
 import { flushSync } from "react-dom";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { sessionMessages, type Locale } from "../i18n/messages";
+import {
+  sessionMessages,
+  workspaceMessages,
+  type Locale,
+} from "../i18n/messages";
 import {
   currentSession,
   recordActivity,
@@ -140,6 +144,9 @@ export function AccountPage({ locale }: { locale: Locale }) {
         <>
           <p>
             <bdi>{session.account.email}</bdi>
+          </p>
+          <p>
+            <a href="/account/workspace">{workspaceMessages[locale].link}</a>
           </p>
           <div className="registration-actions">
             <button

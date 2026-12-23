@@ -214,6 +214,21 @@ try {
     const { recoveryWalkthrough } = await import("./recovery-live.mjs");
     await recoveryWalkthrough(browser, origin, verifiedEmails, password);
   }
+  if (process.env.MODORA_LIVE_WORKSPACE === "1") {
+    stage = "workspace walkthrough";
+    command(
+      "exec",
+      "-T",
+      "web",
+      "python",
+      "-c",
+      "import os; os.environ.setdefault('DJANGO_SETTINGS_MODULE','modora.settings'); import django; django.setup(); " +
+        "from apps.identity.models import PlatformAccount, PlatformSession; " +
+        "assert PlatformAccount.objects.count() == 6; assert PlatformSession.objects.count() == 0",
+    );
+    const { workspaceWalkthrough } = await import("./workspace-live.mjs");
+    await workspaceWalkthrough(browser, origin, verifiedEmails, password);
+  }
   if (process.env.MODORA_LIVE_SESSIONS === "1") {
     stage = "session walkthrough";
     command(

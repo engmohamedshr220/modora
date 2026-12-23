@@ -20,6 +20,8 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "rest_framework",
     "apps.identity.apps.IdentityConfig",
+    "apps.workspaces.apps.WorkspacesConfig",
+    "apps.integrations.apps.IntegrationsConfig",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -166,3 +168,9 @@ LOGGING = {
         for name in ("django.server", "django.request", "django.security", "django.db.backends")
     },
 }
+
+WORKSPACE_RATE_NAMESPACE = "modora:workspaces:provision:v1"
+WORKSPACE_CREATE_LIMITS = {"account": (10, 60), "source": (60, 60)}
+
+WORKSPACE_SETTINGS_RATE_NAMESPACE = "modora:workspaces:settings:v1"
+WORKSPACE_SETTINGS_LIMITS = {"account_workspace": (30, 60), "source": (120, 60)}

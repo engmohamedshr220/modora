@@ -1,0 +1,200 @@
+openapi: 3.1.0
+info:
+  title: Modora browser workspace provisioning
+  version: 1.0.0
+  description: Private, same-origin platform account operations. See browser-api.md for transport precedence and replay.
+paths:
+  /v1/workspaces/owned:
+    get:
+      operationId: readOwnedWorkspace
+      summary: Read the workspace owned by the active platform account.
+      security:
+        - platformSession: []
+      parameters:
+        - $ref: '#/components/parameters/Language'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: Account ownership resolved. A null workspace means the account owns none.
+          headers: &privateHeaders
+            Modora-Request-Id:
+              schema: {type: string, format: uuid}
+            Cache-Control:
+              schema: {type: string, const: no-store}
+            Vary:
+              schema: {type: string}
+              description: Varies on Cookie and Accept-Language.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [workspace]
+                properties:
+                  workspace:
+                    oneOf:
+                      - $ref: '#/components/schemas/Workspace'
+                      - type: 'null'
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '405': {$ref: '#/components/responses/MethodProblem'}
+        '500': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/RetryProblem'}
+  /v1/workspaces:
+    post:
+      operationId: createOwnedWorkspace
+      summary: Create the active account's owned workspace and owner membership.
+      security:
+        - platformSession: []
+          csrfCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Language'
+        - $ref: '#/components/parameters/RequestId'
+        - name: Origin
+          in: header
+          required: true
+          schema: {type: string}
+          description: The configured browser origin.
+        - name: X-CSRFToken
+          in: header
+          required: true
+          schema: {type: string}
+          description: Token issued by GET /v1/identity/sessions/csrf.
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 255
+            pattern: '^[!-+\--~]+$'
+          description: A visible ASCII token excluding commas, scoped to the authenticated account and operation.
+      requestBody:
+        required: true
+        description: Strict UTF-8 JSON capped at 2048 bytes.
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, default_locale]
+              properties:
+                name:
+                  type: string
+                  description: 1–120 Unicode code points after NFC and trim. Refer to the accompanying contract for disallowed code points.
+                default_locale: {type: string, enum: [ar, en]}
+            example: {name: Cairo Clinic, default_locale: en}
+      responses:
+        '201':
+          description: Workspace committed or an exact committed result replayed.
+          headers:
+            <<: *privateHeaders
+            Idempotent-Replayed:
+              description: Sent only when replaying the original successful body.
+              schema: {type: string, const: 'true'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Workspace'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '405': {$ref: '#/components/responses/MethodProblem'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/Problem'}
+        '415': {$ref: '#/components/responses/Problem'}
+        '429': {$ref: '#/components/responses/RetryProblem'}
+        '500': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/RetryProblem'}
+components:
+  securitySchemes:
+    platformSession: {type: apiKey, in: cookie, name: modora_session}
+    csrfCookie: {type: apiKey, in: cookie, name: csrftoken}
+  parameters:
+    Language:
+      name: Accept-Language
+      in: header
+      schema: {type: string}
+      description: Preferred language for human-readable error text.
+    RequestId:
+      name: Modora-Request-Id
+      in: header
+      schema: {type: string}
+      description: A canonical UUID is echoed. Otherwise the server supplies one.
+  responses:
+    Problem: &problem
+      description: Private browser problem response.
+      headers: *privateHeaders
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    MethodProblem:
+      <<: *problem
+      description: Unsupported method. Includes the route's allowed method.
+      headers:
+        <<: *privateHeaders
+        Allow:
+          schema: {type: string, enum: [GET, POST]}
+    RetryProblem:
+      <<: *problem
+      description: Retryable failure. Retry-After is required for 429 and included on lock timeout.
+      headers:
+        <<: *privateHeaders
+        Retry-After:
+          schema: {type: integer, minimum: 1}
+    Conflict:
+      <<: *problem
+      description: idempotency_in_progress, idempotency_key_reused, or workspace_already_owned.
+      headers:
+        <<: *privateHeaders
+        Retry-After:
+          description: Returned only for idempotency_in_progress.
+          schema: {type: integer, const: 1}
+  schemas:
+    Workspace:
+      type: object
+      additionalProperties: false
+      required: [id, name, default_locale, currency, time_zone, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string, minLength: 1, maxLength: 120}
+        default_locale: {type: string, enum: [ar, en]}
+        currency: {type: string, pattern: '^[A-Z]{3}$'}
+        time_zone: {type: string}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    Problem:
+      type: object
+      additionalProperties: false
+      required: [type, title, status, code, detail, request_id, errors]
+      properties:
+        type: {type: string, format: uri-reference}
+        title: {type: string}
+        status: {type: integer}
+        code:
+          type: string
+          enum:
+            - validation_error
+            - authentication_required
+            - permission_denied
+            - method_not_allowed
+            - idempotency_in_progress
+            - idempotency_key_reused
+            - workspace_already_owned
+            - payload_too_large
+            - unsupported_media_type
+            - rate_limited
+            - internal_error
+            - service_unavailable
+        detail: {type: string}
+        request_id: {type: string, format: uuid}
+        errors:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [field, code, message]
+            properties:
+              field: {type: string, enum: [name, default_locale, idempotency_key, body]}
+              code: {type: string, enum: [required, invalid, invalid_length]}
+              message: {type: string}

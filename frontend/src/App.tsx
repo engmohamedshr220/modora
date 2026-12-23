@@ -13,6 +13,7 @@ import { RecoveryPage } from "./recovery/RecoveryPage";
 import { RegistrationPage } from "./registration/RegistrationPage";
 import { SignInPage } from "./session/SignInPage";
 import { AccountPage } from "./session/AccountPage";
+import { WorkspacePage } from "./workspaces/WorkspacePage";
 import "./styles.css";
 
 const languageNames: Record<Locale, string> = {
@@ -72,6 +73,8 @@ export function App({ initialLocale }: { initialLocale: Locale }) {
           <RecoveryPage locale={locale} />
         ) : path === "/sign-in" ? (
           <SignInPage locale={locale} />
+        ) : path === "/account/workspace" ? (
+          <WorkspacePage locale={locale} />
         ) : path === "/account" ? (
           <AccountPage key={locale} locale={locale} />
         ) : path === "/register" ? (

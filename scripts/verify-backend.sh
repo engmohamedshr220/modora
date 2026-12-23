@@ -89,7 +89,7 @@ run_step staging-contract-tests compose run --rm --no-deps verify python -m pyte
 run_step model-drift compose run --rm --no-deps verify python manage.py makemigrations --check --dry-run --settings=tests.integration_settings
 run_step migrate compose run --rm --no-deps verify python manage.py migrate --noinput
 run_step migration-check compose run --rm --no-deps verify python manage.py migrate --check
-run_step database-tests compose run --rm --no-deps verify python manage.py test tests.test_database_baseline tests.test_migration_upgrade apps.identity.tests --settings=tests.integration_settings --noinput
+run_step database-tests compose run --rm --no-deps verify python manage.py test tests.test_database_baseline tests.test_migration_upgrade apps.identity.tests apps.workspaces.tests --settings=tests.integration_settings --noinput
 run_step runtime compose up -d --wait --wait-timeout 180 web worker
 run_step health compose exec -T web python -c \
   "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5).close()"

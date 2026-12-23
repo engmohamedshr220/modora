@@ -182,3 +182,112 @@ class RecoveryUpgradeTests(TransactionTestCase):
 def restore_latest_schema():
     executor = MigrationExecutor(connection)
     executor.migrate(executor.loader.graph.leaf_nodes())
+
+
+class WorkspaceUpgradeTests(TransactionTestCase):
+    def test_existing_accounts_are_not_provisioned(self):
+        from apps.workspaces.models import Membership, ProvisioningReceipt, Workspace
+
+        executor = MigrationExecutor(connection)
+        try:
+            executor.migrate([("workspaces", None)])
+            previous = [("identity", "0003_passwordrecoverychallenge")]
+            old = MigrationExecutor(connection).loader.project_state(previous).apps
+            now = timezone.now()
+            user = get_user_model().objects.create(username="synthetic-workspace-upgrade")
+            account = old.get_model("identity", "PlatformAccount").objects.create(
+                credential_id=user.pk,
+                email="upgrade@example.com",
+                canonical_email="upgrade@example.com",
+                verified_at=now,
+                created_at=now,
+                updated_at=now,
+            )
+            restore_latest_schema()
+            self.assertTrue(
+                Workspace._meta.get_field("owner")
+                .remote_field.model.objects.filter(pk=account.pk)
+                .exists()
+            )
+            self.assertFalse(Workspace.objects.exists())
+            self.assertFalse(Membership.objects.exists())
+            self.assertFalse(ProvisioningReceipt.objects.exists())
+            self.assertEqual(
+                MigrationExecutor(connection).migration_plan(
+                    MigrationExecutor(connection).loader.graph.leaf_nodes()
+                ),
+                [],
+            )
+        finally:
+            restore_latest_schema()
+
+
+class EntitlementUpgradeTests(TransactionTestCase):
+    def test_upgrade_preserves_workspace_records(self):
+        previous = [("workspaces", "0001_initial"), ("integrations", "0001_initial")]
+        latest = [("workspaces", "0002_workspaceentitlement")]
+        try:
+            executor = MigrationExecutor(connection)
+            executor.migrate(previous)
+            old = executor.loader.project_state(previous).apps
+            now = timezone.now()
+            user = get_user_model().objects.create(username="synthetic-entitlement-upgrade")
+            account = old.get_model("identity", "PlatformAccount").objects.create(
+                credential_id=user.pk,
+                email="upgrade@example.com",
+                canonical_email="upgrade@example.com",
+                verified_at=now,
+                created_at=now,
+                updated_at=now,
+            )
+            workspace = old.get_model("workspaces", "Workspace").objects.create(
+                owner_id=account.pk,
+                name="Synthetic",
+                default_locale="en",
+                currency="EGP",
+                time_zone="UTC",
+            )
+            membership = old.get_model("workspaces", "Membership").objects.create(
+                workspace_id=workspace.pk, user_id=account.pk, role="owner", status="active"
+            )
+            receipt = old.get_model("workspaces", "ProvisioningReceipt").objects.create(
+                account_id=account.pk,
+                workspace_id=workspace.pk,
+                key_digest="a" * 64,
+                fingerprint="b" * 64,
+                response_body={"id": str(workspace.pk)},
+            )
+            events = []
+            for kind in ("workspace.created", "workspace.updated"):
+                events.append(
+                    old.get_model("integrations", "Event")
+                    .objects.create(
+                        workspace_id=workspace.pk,
+                        type=kind,
+                        version=1,
+                        occurred_at=now,
+                        actor_type="member",
+                        actor_id=membership.pk,
+                        data={},
+                    )
+                    .pk
+                )
+            MigrationExecutor(connection).migrate(latest)
+            from apps.integrations.models import Event
+            from apps.workspaces.models import (
+                Membership,
+                ProvisioningReceipt,
+                Workspace,
+                WorkspaceEntitlement,
+            )
+
+            self.assertTrue(Workspace.objects.filter(pk=workspace.pk).exists())
+            self.assertTrue(Membership.objects.filter(pk=membership.pk).exists())
+            self.assertEqual(
+                ProvisioningReceipt.objects.get(pk=receipt.pk).response_body, receipt.response_body
+            )
+            self.assertEqual(Event.objects.filter(pk__in=events).count(), 2)
+            self.assertFalse(WorkspaceEntitlement.objects.exists())
+            self.assertEqual(MigrationExecutor(connection).migration_plan(latest), [])
+        finally:
+            restore_latest_schema()

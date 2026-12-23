@@ -3,9 +3,10 @@
 [Feature roadmap](roadmap.md) · [Development environment](development.md)
 
 **Baseline review** 2026-12-20\
-**Current phase** P1.03 account recovery locally verified.\
+**Current phase** P1.06 workspace membership and role permissions implemented and locally verified.\
 **Next delivery gate** Complete hosted P0.04 acceptance and the authorized staging rehearsal. P0.01 owner review remains pending.\
-**Locally verified identity work** P1.01–P1.03 have local acceptance evidence below.\
+**Locally verified identity work** [P1.01 Register and verify an account](../specs/005-account-registration/spec.md), [P1.02 Sign in, expire and revoke sessions](../specs/006-account-sessions/spec.md) and [P1.03 Recover account access](../specs/007-account-recovery/spec.md) have local acceptance evidence below.\
+**Locally verified workspace settings** [P1.05 Manage workspace locale, currency and time zone](../specs/009-workspace-settings/spec.md) has local acceptance evidence below.\
 **Production availability** No scenario has release evidence yet.
 
 ## Completed setup
@@ -50,17 +51,17 @@ The local backend runtime is verified under P0.02. Product APIs, webhooks and pr
 | P1.01 | Register and verify an account | Planned | — | — | — | N/A (platform identity) | — | [Specification](../specs/005-account-registration/spec.md) and [requirements checklist](../specs/005-account-registration/checklists/requirements.md). [Plan](../specs/005-account-registration/plan.md) and [tasks](../specs/005-account-registration/tasks.md) complete. P0 exit check remains open. |
 | P1.02 | Sign in, expire and revoke sessions | Locally verified | Platform sessions and cleanup | Bilingual sign-in and account | Session API | N/A (platform identity) | PostgreSQL, Redis and Chromium | [Specification](../specs/006-account-sessions/spec.md), [plan](../specs/006-account-sessions/plan.md) and [tasks](../specs/006-account-sessions/tasks.md) complete. P0 delivery gate remains open. |
 | P1.03 | Recover account access | Locally verified | Recovery and durable delivery | Bilingual recovery | Recovery API | N/A (platform identity) | PostgreSQL, Redis, Chromium and Mailpit | [Evidence](#p103-account-recovery-evidence), [specification](../specs/007-account-recovery/spec.md) and [tasks](../specs/007-account-recovery/tasks.md). P0 delivery gate remains open. |
-| P1.04 | Create one owned workspace with safe retries | Planned | — | — | — | — | — | — |
-| P1.05 | Manage locale, currency and time zone | Planned | — | — | — | — | — | — |
-| P1.06 | Resolve membership and role permissions | Planned | — | — | — | — | — | — |
-| P1.07 | Check module entitlements and limits | Planned | — | — | — | — | — | — |
-| P1.08 | Record scoped audit history | Planned | — | — | — | — | — | — |
+| P1.04 | Create one owned workspace with safe retries | Locally verified | Ownership, receipts and event | Bilingual workspace setup | Private create and owner read | Local event recorded. Signed delivery is P2. | PostgreSQL, Redis and Chromium | [Evidence](#p104-workspace-provisioning-evidence). [Spec](../specs/008-workspace-provisioning/spec.md), [plan](../specs/008-workspace-provisioning/plan.md) and [tasks](../specs/008-workspace-provisioning/tasks.md). P0 delivery gate remains open. |
+| P1.05 | Manage locale, currency and time zone | Planned | — | — | — | Transactional update event planned. Signed delivery is P2. | — | [Spec](../specs/009-workspace-settings/spec.md), [plan](../specs/009-workspace-settings/plan.md) and [tasks](../specs/009-workspace-settings/tasks.md). |
+| P1.06 | Resolve membership and role permissions | Locally verified | Shared workspace role rules and scoped membership checks | Pass | Existing private discovery and settings routes | Settings edits retain the P1.05 event. | PostgreSQL, Redis and Chromium | [Evidence](#p106-membership-and-role-permission-evidence). [Spec](../specs/010-membership-permissions/spec.md), [plan](../specs/010-membership-permissions/plan.md) and [tasks](../specs/010-membership-permissions/tasks.md). |
+| P1.07 | Check module entitlements and limits | Planned | Scoped grant storage, module decisions and transactional capacity checks | Existing core workspace flows | Workspaces application contract | N/A (checks have no event) | Pending | [Spec](../specs/011-module-entitlements/spec.md), [plan](../specs/011-module-entitlements/plan.md) and [tasks](../specs/011-module-entitlements/tasks.md). |
+| P1.08 | Record scoped audit history | Planned | Workspace-scoped creation and settings audit entries | Existing workspace flows | Internal capture | Existing creation and settings events | Pending | [Spec](../specs/012-scoped-audit-history/spec.md), [plan](../specs/012-scoped-audit-history/plan.md) and [tasks](../specs/012-scoped-audit-history/tasks.md). |
 
 ### P2 — Developer access and event delivery
 
 | ID | Feature | Status | Domain / runtime | UI | API | Webhooks | Tests | Evidence / blocker |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| P2.01 | Issue, scope, rotate and revoke workspace credentials | Planned | — | — | — | — | — | — |
+| P2.01 | Issue, scope, rotate and revoke workspace credentials | Planned | Scoped credentials and private lifecycle history | Bilingual owner management | Bearer self-inspection | Private lifecycle history | Pending | [Spec](../specs/013-workspace-credentials/spec.md), [plan](../specs/013-workspace-credentials/plan.md), and [tasks](../specs/013-workspace-credentials/tasks.md). |
 | P2.02 | Publish versioned OpenAPI, error and pagination contracts | Planned | — | — | — | — | — | — |
 | P2.03 | Enforce shared rate limits and idempotent writes | Planned | — | — | — | — | — | — |
 | P2.04 | Manage endpoint subscriptions and signing secrets | Planned | — | — | — | — | — | — |
@@ -320,3 +321,74 @@ The digest includes each relative path and file content separated by null bytes.
 
 Hosted P0.04 acceptance and an authorized staging rehearsal remain open.
 Production TLS, SMTP delivery and the hosted support mailbox remain unverified.
+
+## P1.04 workspace provisioning evidence
+
+2026-12-23, local working tree based on `35eb999`. Verification used invocation-owned disposable Compose projects, synthetic accounts, PostgreSQL, Redis, Mailpit, Vite and Chromium.
+
+| Criterion | Local evidence |
+| --- | --- |
+| SC-001 | Bilingual create and reopen at 320 and 1280 pixels passed in Chromium and the live walkthrough. |
+| SC-002 | PostgreSQL tests passed for matching and distinct keys, rollback after event insertion, owner constraint recovery and durable replay. |
+| SC-003 | Enforced-CSRF tests, account isolation, expiry and revocation checks passed, including reset and revocation races in both orders. |
+| SC-004 | Browser fixtures and live response loss verified retry and reopening. Live counts confirmed two workspaces, two active owner memberships, two events and two receipts, with zero sessions remaining. |
+| SC-005 | Shared Redis limit and outage tests passed, including no writes on denial and continued owner reads. Browser cooldown and recovery passed. |
+
+`bash scripts/verify-backend.sh` passed with 91 database/application tests and 15 staging contract tests. Migration drift, upgrade and runtime checks passed. The frontend format, lint, typecheck and build gates passed, along with 47 Chromium tests. `python3 scripts/verify-registration-local.py --workspace` and `python3 scripts/verify-staging-local.py` passed. `pre-commit run --all-files` passed with several hooks skipped because the application files remain untracked.
+
+Hosted P0.04 acceptance and the authorized staging rehearsal remain separate release prerequisites. Signed event delivery remains P2 work.
+
+## P1.05 workspace settings evidence
+
+2026-12-23, local working tree based on `35eb999`. Verification used disposable Compose projects with PostgreSQL and Redis, synthetic accounts, Node 24, Vite and Chromium.
+
+| Criterion | Local evidence |
+| --- | --- |
+| SC-001 | Bilingual settings reads, saves and reloads passed at 320 and 1280 CSS pixels. The live walkthrough saved settings in both languages. |
+| SC-002 | Session, ownership and membership isolation tests passed. Inactive owner discovery conceals the resource. Live cross-account access was denied. |
+| SC-003 | Validation, no-op, rollback after event insertion, stale versions and Redis failure tests passed. The live walkthrough verified four update events for four changes, with no duplicate after a lost response. |
+| SC-004 | Independent PostgreSQL connections verified one winner per version, revocation ordering and lock timeout. Browser fixtures and the live two-tab walkthrough verified explicit review and resubmission. |
+| SC-005 | Creation defaults and exact P1.04 replay remained intact after edits. Browser fixtures covered both directions and viewport widths. |
+
+`bash scripts/verify-backend.sh` passed 107 database/application tests and 15 staging contract tests, migration checks and runtime probes. Frontend installation, Chromium installation, format, lint, typecheck and build passed, with 57 Chromium tests. `python3 scripts/verify-registration-local.py --workspace` verified two workspaces, two creation events, four update events and two receipts. `python3 scripts/verify-staging-local.py` passed the reviewer proxy checks.
+
+`pre-commit run --all-files` passed with Python, shell and Docker hooks skipped because application files remain untracked. The backend gate checked Python formatting and lint separately. The repository secret scan and dependency audit found no issues.
+
+Hosted P0.04 acceptance and the authorized staging rehearsal remain separate release prerequisites. Signed event delivery remains P2 work.
+
+## P1.06 membership and role permission evidence
+
+2026-12-23, local `010-membership-permissions` working tree based on `35eb999`. Verification used disposable ARM64 Docker Compose projects with PostgreSQL 17.7, Redis 7.4.7, synthetic accounts, Node 24.24.0 and Chromium.
+
+| Criterion | Local evidence |
+| --- | --- |
+| SC-001 | An active owner with a membership elsewhere could discover, read and edit the owned workspace, with one Workspaces query per discovery or read after authentication. Member-only discovery returned the creation result. An edit recorded one event with the correct membership, and exact setup replay returned the original snapshot. |
+| SC-002 | GET and PATCH returned the same hidden response as an unknown workspace across the membership and ownership denial cases in Arabic and English. Invalid sessions returned 401 and an authorization dependency outage returned 503. Denied requests recorded zero settings writes or events. |
+| SC-003 | Independent PostgreSQL connections verified both commit orders. Deactivation before the locked check prevented the edit. With the save first, a competing nonblocking membership lock received PostgreSQL `55P03`. The winning edit recorded one event, and later access was denied with the session still active. |
+| SC-004 | Arabic and English Chromium fixtures verified that a delayed save could not restore private data or the draft after same-session membership loss. Both interface directions also passed reads and edits at 320 and 1280 CSS pixels. |
+
+`python3 -m unittest apps.workspaces.tests.test_permissions_policy` passed 2 tests. The initial `bash scripts/verify-backend.sh` baseline passed 107 Django tests. The final run passed 119 Django tests, 15 staging contract tests, migration and drift checks, and web and worker probes. Frontend format, lint, type check and build passed, along with 12 workspace settings Chromium tests and 59 tests in the full browser suite.
+
+`python3 scripts/verify-registration-local.py --workspace` passed the live browser and Mailpit walkthrough. Its database checks confirmed two workspaces, two creation events, four update events attributed to owner memberships, two provisioning receipts and zero remaining sessions. The run removed its disposable project. This evidence is local.
+
+`pre-commit run --all-files` passed its applicable hooks. A second run with explicit file paths passed Ruff, ShellCheck and Hadolint for the untracked feature Python files, the backend verification scripts and Dockerfile. The repository Gitleaks scan and the Python environment dependency audit passed.
+
+## P1.07 module entitlements and limits evidence
+
+2026-12-23, local `011-module-entitlements` working tree based on `35eb999`.
+Verification used an invocation-owned disposable Docker Compose project,
+PostgreSQL, Redis, Python 3.12 and synthetic workspaces.
+
+| Criterion | Local evidence |
+| --- | --- |
+| SC-001 | Access tests passed for enabled, disabled, absent, unknown and other-workspace grants, with actor authorization before the entitlement check and dependency failure mapping. |
+| SC-002 | Policy, constraint and capacity tests passed for exact, zero, lowered and exceeded limits, invalid inputs and scoped usage. |
+| SC-003 | Independent PostgreSQL connections confirmed lock contention, one final-slot winner, rollback, committed disablement before consumption and separate workspace progress. |
+| SC-004 | Migration upgrade preserved workspace records, receipt and events with zero grants. Core creation, discovery, settings and exact replay passed. |
+
+`python3 -m unittest apps.workspaces.tests.test_entitlement_policy` passed 2 tests.
+`bash scripts/verify-backend.sh` passed 131 Django tests, 15 staging contract
+tests, Ruff, migration drift and runtime probes. `pre-commit run --all-files`
+passed applicable hooks; file hooks skipped untracked files. Ruff was also run
+explicitly against the workspace files and migration upgrade test. This is local
+application contract evidence; no hosted or staging run was performed.

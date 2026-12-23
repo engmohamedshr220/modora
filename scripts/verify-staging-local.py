@@ -90,6 +90,48 @@ def recovery_probe(origin, username, password):
                 )
 
 
+def workspace_probe(origin, username, password):
+    import urllib.error
+    import urllib.request
+
+    authorization = base64.b64encode(f"{username}:{password}".encode()).decode()
+    for path, method, expected in (
+        ("/v1/workspaces/owned", "GET", 401),
+        ("/v1/workspaces", "POST", 403),
+        ("/v1/workspaces/current", "GET", 401),
+        ("/v1/workspaces/current", "PATCH", 403),
+    ):
+        for authorized in (False, True):
+            headers = {"Authorization": f"Basic {authorization}"} if authorized else {}
+            data = None
+            if path.endswith("/current"):
+                headers["Modora-Workspace"] = "00000000-0000-4000-8000-000000000001"
+            if method in ("POST", "PATCH"):
+                headers.update({"Content-Type": "application/json", "Origin": origin})
+                data = b"{}"
+            request = urllib.request.Request(  # noqa: S310
+                origin + path, data=data, headers=headers, method=method
+            )
+            try:
+                urllib.request.urlopen(request, timeout=5).close()  # noqa: S310
+            except urllib.error.HTTPError as error:
+                require(
+                    error.code == (expected if authorized else 401), "Unexpected workspace response"
+                )
+                if authorized:
+                    require(
+                        error.headers.get("Cache-Control") == "no-store",
+                        "Missing private cache control",
+                    )
+                    require(bool(error.headers.get("Modora-Request-Id")), "Missing request ID")
+                    code = "authentication_required" if method == "GET" else "permission_denied"
+                    require(
+                        json.load(error).get("code") == code, "Proxy did not reach workspace API"
+                    )
+            else:
+                raise ValueError("Workspace probe unexpectedly succeeded")
+
+
 def main():
     docker, _, env = local_engine()
     project = "modora-stage-" + secrets.token_hex(12)
@@ -218,6 +260,7 @@ def main():
             registration_probe(origin, "smoke", password)
             session_probe(origin, "smoke", password)
             recovery_probe(origin, "smoke", password)
+            workspace_probe(origin, "smoke", password)
             for path in ("/", "/index.html", "/recover-account"):
                 try:
                     urllib.request.urlopen(origin + path, timeout=5).close()  # noqa: S310

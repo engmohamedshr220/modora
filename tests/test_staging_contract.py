@@ -90,3 +90,23 @@ def test_registration_probe_requires_reviewer_and_checks_disabled_mail(monkeypat
     assert not calls[0].has_header("Authorization")
     assert calls[1].has_header("Authorization")
     assert calls[1].get_header("Origin") == "http://127.0.0.1:1234"
+
+
+def test_workspace_proxy_preserves_private_boundary():
+    from pathlib import Path
+
+    config = Path("deploy/staging/nginx.conf").read_text()
+    for path in ("/v1/workspaces", "/v1/workspaces/owned", "/v1/workspaces/current"):
+        block = config.split(f"location = {path} {{", 1)[1].split("}", 1)[0]
+        for directive in (
+            "proxy_pass http://web:8000;",
+            'proxy_set_header Authorization "";',
+            'proxy_set_header Forwarded "";',
+            'proxy_set_header X-Forwarded-For "";',
+            'proxy_set_header X-Forwarded-Host "";',
+            'proxy_set_header X-Forwarded-Proto "";',
+            'proxy_set_header X-Real-IP "";',
+            "proxy_set_header X-Modora-Source $remote_addr;",
+        ):
+            assert directive in block
+    assert 'auth_basic "Modora staging";' in config
