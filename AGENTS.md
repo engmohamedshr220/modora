@@ -81,6 +81,7 @@ Apply layered Domain-Driven Design to every new backend capability. Read [Layer 
 ## 7. Git & Multi-Agent Workflow
 
 - Default branch: `main`. Use feature branches and concise, conventional commits (`feat:`, `fix:`, `chore:`, `docs:`, `test:`).
+- Group related completed specs into one feature branch, such as `feat/auth` or `feat/workspaces`. Do not create a branch for each spec. Keep spec IDs in documentation and commits when useful.
 - Completed planning, documentation, and scaffolding work may be proposed for commit after its acceptance checks pass. Commit only with explicit user approval. Product feature commits require end-to-end implementation and passing acceptance checks.
 - Use one agent for simple tasks. Spawn subagents only for independent or specialized workloads.
 - For parallel implementation: use separate Git worktrees/branches, define explicit file ownership, prevent concurrent edits to the same files, and run integration tests before merging.
