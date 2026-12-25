@@ -12,19 +12,22 @@ export function SignInPage({ locale }: { locale: Locale }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const next = new URLSearchParams(window.location.search).get("next");
+  const returnPath =
+    next && /^\/p\/[a-z0-9][a-z0-9-]{0,62}\/?$/i.test(next) ? next : "/account";
 
   useEffect(() => {
     const controller = new AbortController();
     void currentSession(locale, controller.signal)
       .then((session) => {
         if (session && !controller.signal.aborted)
-          window.location.replace("/account");
+          window.location.replace(returnPath);
       })
       .catch(() => {
         // The form remains available when the passive check is unavailable.
       });
     return () => controller.abort();
-  }, [locale]);
+  }, [locale, returnPath]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -34,7 +37,7 @@ export function SignInPage({ locale }: { locale: Locale }) {
     try {
       await signIn(locale, email, password);
       setPassword("");
-      window.location.assign("/account");
+      window.location.assign(returnPath);
     } catch (caught) {
       if (
         caught instanceof SessionError &&
@@ -43,7 +46,7 @@ export function SignInPage({ locale }: { locale: Locale }) {
         try {
           if (await currentSession(locale)) {
             setPassword("");
-            window.location.assign("/account");
+            window.location.assign(returnPath);
             return;
           }
         } catch {

@@ -60,6 +60,33 @@ class SettingsAdmissionPort(Protocol):
     def admit(self, account_id: UUID, workspace_id: UUID, source: str) -> Admission: ...
 
 
+@dataclass(frozen=True)
+class OnboardingSnapshot:
+    body: dict
+    etag: str
+
+
+class OnboardingNotFound(ProvisioningError):
+    pass
+
+
+class OnboardingValidation(ProvisioningError):
+    def __init__(self, errors):
+        self.errors = list(errors)
+
+
+class StaleOnboarding(ProvisioningError):
+    pass
+
+
+class OnboardingPreconditionRequired(ProvisioningError):
+    pass
+
+
+class OnboardingStateConflict(ProvisioningError):
+    pass
+
+
 class SettingsNotFound(Exception):
     pass
 

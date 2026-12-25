@@ -1,0 +1,8 @@
+# Tasks for appointment policies and buffers
+
+- [x] T001 Add domain rules in `apps/booking/domain/policies.py`, mappings in `apps/booking/models.py`, and `apps/booking/migrations/0001_initial.py`. Verify bounded buffers, explicit enablement settings, inclusive cutoff and UTC deadline.
+- [x] T002 After T001 implement guarded scopes and transactions in `apps/booking/application/policies.py`, wiring in `apps/booking/bootstrap.py`, Catalog service selector in `apps/catalog/application/appointment_offerings.py`, and endpoints in `apps/booking/api/{policy_views,urls}.py`. Register credential scopes, the app, the routes, and the two webhook events.
+- [x] T003 After T002 test the normal API and dependency boundaries in `apps/booking/tests/test_policies.py` using the invocation-owned database suite. Assert event rollback and no-op behavior.
+- [x] T004 [P] Implement `frontend/src/workspaces/WorkspaceAppointmentPolicy.tsx`, `frontend/src/workspaces/appointmentPolicyApi.ts`, mount in `frontend/src/workspaces/WorkspacePage.tsx`, localize in `frontend/src/i18n/messages.ts`, and verify bidi and stale recovery in `frontend/tests/workspace-schedule.spec.ts`.
+- [x] T005 [P] Publish the frozen API in `modora/api/openapi.py`, route the dashboard paths in `deploy/staging/nginx.conf`, and update `tests/{test_openapi_contract,test_staging_contract}.py`. Match route and method drift checks.
+- [x] T006 After T003–T005 verify policy and buffer inheritance through the real dashboard in `frontend/tests/workspace-schedule-live.spec.ts`. Run the gates from `quickstart.md`, independently review tenant and credential safety, and update `docs/project-status.md` only on verified completion.

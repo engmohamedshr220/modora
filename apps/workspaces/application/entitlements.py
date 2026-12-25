@@ -1,9 +1,11 @@
-from django.db import InterfaceError, OperationalError, connection
+from django.db import InterfaceError, OperationalError, connection, transaction
 from django.db.transaction import TransactionManagementError
 
 from apps.workspaces.application.database import database_failure
+from apps.workspaces.application.permissions import lock_workspace
 from apps.workspaces.application.ports import EntitlementRequired, PlanLimitReached
 from apps.workspaces.domain.entitlements import (
+    APPOINTMENT_BOOKING,
     SERVICE_CATALOG,
     exceeds_unit_limit,
     has_valid_unit_limit,
@@ -27,6 +29,19 @@ def require_module_access(workspace_id, module_code):
     if not is_known_module(module_code):
         raise EntitlementRequired
     _require_grant(WorkspaceEntitlement.objects, workspace_id, module_code)
+
+
+def grant_appointment_booking(workspace_id):
+    """Enable appointment booking for an existing workspace through an operator entry point."""
+    with transaction.atomic():
+        if not lock_workspace(workspace_id):
+            return False
+        WorkspaceEntitlement.objects.update_or_create(
+            workspace_id=workspace_id,
+            module_code=APPOINTMENT_BOOKING,
+            defaults={"is_enabled": True, "unit_limit": None},
+        )
+    return True
 
 
 def require_module_capacity(workspace_id, module_code, *, requested_units, count_usage):

@@ -245,17 +245,19 @@ stateDiagram-v2
     requested --> confirmed : confirm
     requested --> declined : decline
     requested --> cancelled : cancel
+    requested --> expired : approval deadline passes
     confirmed --> checked_in : check in
     confirmed --> cancelled : cancel
     confirmed --> no_show : mark no-show
     checked_in --> completed : complete
     declined --> [*]
+    expired --> [*]
     cancelled --> [*]
     no_show --> [*]
     completed --> [*]
 ```
 
-`confirmed` and `checked_in` consume availability. Whether `requested` does is an open decision for P4. Rescheduling changes the interval of a `requested` or `confirmed` appointment in place. It is a guarded operation, not a state, and it keeps the original interval if it fails.
+`confirmed` and `checked_in` consume availability. A `requested` appointment consumes availability before its approval deadline. Rescheduling changes the interval of a `requested` or `confirmed` appointment in place and keeps the original interval if the guarded operation fails.
 
 ### Capacity Booking (proposed, finalized in P8)
 
@@ -340,12 +342,10 @@ Steps 1–2 use the platform account and provisioning flows. Once the workspace 
 
 | Decision | Owner feature | Notes |
 | --- | --- | --- |
-| Whether `requested` appointments consume availability | P4.03 / P4.08 | Affects conflict checks and public booking UX |
 | Appointment holds before payment | P4.07 / P10.01 | Only if paid booking is in scope |
 | Guest (no customer record) bookings and identity policy defaults | P3.05 / P4.07 | Choose among `REUSE_EXISTING` / `ALLOW_DISTINCT` / guest |
 | Customer matching identifiers and phone/email normalization | P3.05 | Normalize carefully; never merge on weak identifiers |
 | Appointment beneficiary distinct from booker | P4.06 | Not needed for the solo pilot unless validated |
-| Cancellation, approval and reschedule windows | P4.03 / P4.08 / P4.10 | Workspace-configurable policies |
 | Role preset permission matrix | P1.06 | Owner / Provider / Receptionist presets |
 | Plan catalog, entitlements and limits | P1.07 / P5.02 | Requires a commercial decision |
 | Audit history retention | P1.08 and production policy | P1.08 plans Workspaces-owned capture without automatic expiry. Production retention duration and controlled purge remain open. [Design decisions](../specs/012-scoped-audit-history/research.md#retention-and-write-access). |

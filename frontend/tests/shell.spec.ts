@@ -4,7 +4,9 @@ test.use({ locale: "en-US" });
 
 async function expectShell(page: Page, locale: "en" | "ar") {
   const english = locale === "en";
-  const heading = english ? "Home" : "الرئيسية";
+  const heading = english
+    ? "Run your bookings with clarity and confidence"
+    : "أدر حجوزاتك بوضوح وثقة";
   const groupName = english ? "Language" : "اللغة";
   await expect(page.locator("html")).toHaveAttribute("lang", locale);
   await expect(page.locator("html")).toHaveAttribute(

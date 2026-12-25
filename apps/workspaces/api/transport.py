@@ -1,10 +1,10 @@
 from uuid import UUID
 
 from django.core.exceptions import RequestDataTooBig
-from django.http import JsonResponse
 
 from apps.identity.api.session_transport import permitted
 from apps.identity.api.transport import locale_for
+from modora.api.transport import problem_response
 
 PROBLEMS = {
     "not_found": (404, "Workspace not found.", "مساحة العمل غير موجودة."),
@@ -29,6 +29,11 @@ PROBLEMS = {
         "تختلف تفاصيل هذه المحاولة.",
     ),
     "workspace_already_owned": (409, "You already own a workspace.", "لديك مساحة عمل بالفعل."),
+    "invalid_state_transition": (
+        409,
+        "Onboarding has already been confirmed.",
+        "تم تأكيد الإعداد بالفعل.",
+    ),
     "payload_too_large": (413, "The request is too large.", "حجم الطلب كبير جداً."),
     "unsupported_media_type": (415, "Send JSON for this action.", "أرسل الطلب بصيغة JSON."),
     "rate_limited": (429, "Please wait before trying again.", "يرجى الانتظار قبل المحاولة مجدداً."),
@@ -49,28 +54,11 @@ FIELDS = {
 def workspace_problem(request, code, *, fields=(), retry=None, allow=None):
     status, en, ar = PROBLEMS[code]
     arabic = locale_for(request) == "ar"
-    detail = ar if arabic else en
-    response = JsonResponse(
-        {
-            "type": f"/errors/{code}",
-            "title": detail,
-            "status": status,
-            "code": code,
-            "detail": detail,
-            "request_id": request.modora_request_id,
-            "errors": [
-                {"field": field, "code": reason, "message": FIELDS[reason][int(arabic)]}
-                for field, reason in fields
-            ],
-        },
-        status=status,
-        content_type="application/problem+json",
-    )
-    if retry:
-        response["Retry-After"] = str(retry)
-    if allow:
-        response["Allow"] = allow
-    return response
+    errors = [
+        {"field": field, "code": reason, "message": FIELDS[reason][int(arabic)]}
+        for field, reason in fields
+    ]
+    return problem_response(request, code, status, en, ar, errors=errors, retry=retry, allow=allow)
 
 
 def guard(request, method):

@@ -96,7 +96,12 @@ def test_workspace_proxy_preserves_private_boundary():
     from pathlib import Path
 
     config = Path("deploy/staging/nginx.conf").read_text()
-    for path in ("/v1/workspaces", "/v1/workspaces/owned", "/v1/workspaces/current"):
+    for path in (
+        "/v1/workspaces",
+        "/v1/workspaces/owned",
+        "/v1/workspaces/current",
+        "/v1/api_credentials",
+    ):
         block = config.split(f"location = {path} {{", 1)[1].split("}", 1)[0]
         for directive in (
             "proxy_pass http://web:8000;",
@@ -110,3 +115,57 @@ def test_workspace_proxy_preserves_private_boundary():
         ):
             assert directive in block
     assert 'auth_basic "Modora staging";' in config
+    credentials = config.split("location /v1/api_credentials/ {", 1)[1].split("}", 1)[0]
+    assert 'proxy_set_header Authorization "";' in credentials
+    assert "proxy_set_header X-Modora-Source $remote_addr;" in credentials
+    assert "location = /v1/api_credentials/self { return 404; }" in config
+    scheduling = config.split(
+        "location ~ ^/v1/(customers$|(locations|services|providers|provider_assignments|schedules|schedule_exceptions|booking_policy|appointment_buffers|appointment_offerings|appointment_availability|appointment_calendar|appointments)(/|$)) {",
+        1,
+    )[1].split("}", 1)[0]
+    assert "proxy_pass http://web:8000;" in scheduling
+    assert 'proxy_set_header Authorization "";' in scheduling
+    assert 'proxy_set_header X-Forwarded-For "";' in scheduling
+    assert "proxy_set_header X-Modora-Source $remote_addr;" in scheduling
+    import re
+
+    pattern = (
+        r"^/v1/(customers$|(locations|services|providers|provider_assignments|schedules|"
+        r"schedule_exceptions|booking_policy|appointment_buffers|appointment_offerings|"
+        r"appointment_availability|appointment_calendar|appointments)(/|$))"
+    )
+    for decision_path in (
+        "/v1/appointments",
+        "/v1/appointment_calendar",
+        "/v1/appointments/00000000-0000-4000-8000-000000000001/confirm",
+        "/v1/appointments/00000000-0000-4000-8000-000000000001/decline",
+        "/v1/appointments/00000000-0000-4000-8000-000000000001/check_in",
+        "/v1/appointments/00000000-0000-4000-8000-000000000001/complete",
+        "/v1/appointments/00000000-0000-4000-8000-000000000001/no_show",
+        "/v1/appointments/00000000-0000-4000-8000-000000000001/notifications",
+    ):
+        assert re.match(pattern, decision_path)
+
+
+def test_public_profile_proxy_remains_reviewer_authenticated():
+    from pathlib import Path
+
+    config = Path("deploy/staging/nginx.conf").read_text()
+    pattern = (
+        'location ~ "^/v1/public/profiles/[a-z0-9-]{1,64}'
+        '(/(appointment_booking|appointment_availability|appointments(/[0-9a-f-]{36}/(reschedule|cancel))?))?$" {'
+    )
+    block = config.split(pattern, 1)[1].split("}", 1)[0]
+    assert 'auth_basic "Modora staging";' in config
+    assert "auth_basic" not in block
+    assert "proxy_pass http://web:8000;" in block
+    for header in (
+        "Authorization",
+        "Forwarded",
+        "X-Forwarded-For",
+        "X-Forwarded-Host",
+        "X-Forwarded-Proto",
+        "X-Real-IP",
+    ):
+        assert f'proxy_set_header {header} "";' in block
+    assert "proxy_set_header X-Modora-Source $remote_addr;" in block

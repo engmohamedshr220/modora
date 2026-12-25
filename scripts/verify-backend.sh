@@ -86,10 +86,11 @@ run_step database-readiness compose run --rm --no-deps verify python -c \
 run_step ruff-check compose run --rm --no-deps verify ruff check --no-cache .
 run_step ruff-format compose run --rm --no-deps verify ruff format --no-cache --check .
 run_step staging-contract-tests compose run --rm --no-deps verify python -m pytest -p no:cacheprovider tests/test_staging_contract.py
+run_step openapi-contract-tests compose run --rm --no-deps verify python -m pytest -p no:cacheprovider tests/test_openapi_contract.py
 run_step model-drift compose run --rm --no-deps verify python manage.py makemigrations --check --dry-run --settings=tests.integration_settings
 run_step migrate compose run --rm --no-deps verify python manage.py migrate --noinput
 run_step migration-check compose run --rm --no-deps verify python manage.py migrate --check
-run_step database-tests compose run --rm --no-deps verify python manage.py test tests.test_database_baseline tests.test_migration_upgrade apps.identity.tests apps.workspaces.tests --settings=tests.integration_settings --noinput
+run_step database-tests compose run --rm --no-deps verify python manage.py test tests.test_database_baseline tests.test_migration_upgrade apps.identity.tests apps.workspaces.tests apps.integrations.tests apps.catalog.tests apps.customers.tests apps.booking.tests --settings=tests.integration_settings --noinput
 run_step runtime compose up -d --wait --wait-timeout 180 web worker
 run_step health compose exec -T web python -c \
   "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5).close()"

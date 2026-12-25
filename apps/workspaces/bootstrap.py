@@ -29,3 +29,19 @@ def settings_service():
         ),
         PostgresLocks(),
     )
+
+
+def onboarding_service():
+    from django.conf import settings
+
+    from apps.workspaces.application.onboarding import OnboardingService
+    from apps.workspaces.infrastructure.rate_limits import OnboardingAdmission
+
+    return OnboardingService(
+        current_account_id,
+        locked_account_id,
+        OnboardingAdmission(
+            settings.REGISTRATION_REDIS_URL, settings.WORKSPACE_ONBOARDING_RATE_NAMESPACE
+        ),
+        PostgresLocks(),
+    )

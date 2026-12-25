@@ -27,12 +27,41 @@ import {
 } from "./api";
 
 import { WorkspaceSettings } from "./WorkspaceSettings";
+import { WorkspaceProfile } from "./WorkspaceProfile";
+import { WorkspaceLocations } from "./WorkspaceLocations";
+import { WorkspaceServices } from "./WorkspaceServices";
+import { WorkspaceAppointmentPolicy } from "./WorkspaceAppointmentPolicy";
+import { WorkspaceAppointmentAvailability } from "./WorkspaceAppointmentAvailability";
+import { WorkspaceAppointmentRequests } from "./WorkspaceAppointmentRequests";
+import { WorkspaceAppointmentCalendar } from "./WorkspaceAppointmentCalendar";
+import { WorkspaceSchedule } from "./WorkspaceSchedule";
+import { WorkspaceProviders } from "./WorkspaceProviders";
+import { WorkspaceCustomers } from "./WorkspaceCustomers";
+import { WorkspaceOnboarding } from "./WorkspaceOnboarding";
+import { WorkspaceCredentials } from "./WorkspaceCredentials";
+import { WorkspaceWebhooks } from "./WorkspaceWebhooks";
+import { WorkspaceWebhookDeliveries } from "./WorkspaceWebhookDeliveries";
+import { WorkspaceDailySummary } from "./WorkspaceDailySummary";
+import { WorkspacePlanAccess } from "./WorkspacePlanAccess";
+import { WorkspaceSupportAccess } from "./WorkspaceSupportAccess";
+import {
+  fetchWorkspacePlanAccess,
+  type WorkspacePlanAccessSnapshot,
+} from "./planAccessApi";
 import { useWorkspaceSettings } from "./useWorkspaceSettings";
 
 export function WorkspacePage({ locale }: { locale: Locale }) {
   const copy = workspaceMessages[locale];
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [snapshot, setSnapshot] = useState<SettingsSnapshot | null>(null);
+  const [planAccessState, setPlanAccessState] = useState<{
+    workspaceId: string;
+    data: WorkspacePlanAccessSnapshot | null;
+  } | null>(null);
+  const planAccess =
+    workspace && planAccessState?.workspaceId === workspace.id
+      ? planAccessState.data
+      : null;
   const [scopeDenied, setScopeDenied] = useState(false);
   const [session, setSession] = useState<CurrentSession | null>(null);
   const [ready, setReady] = useState(false);
@@ -66,6 +95,24 @@ export function WorkspacePage({ locale }: { locale: Locale }) {
   useEffect(() => {
     localeRef.current = locale;
   }, [locale]);
+
+  useEffect(() => {
+    if (!workspace) {
+      return;
+    }
+    let cancelled = false;
+    const workspaceId = workspace.id;
+    fetchWorkspacePlanAccess(workspaceId)
+      .then(({ data }) => {
+        if (!cancelled) setPlanAccessState({ workspaceId, data });
+      })
+      .catch(() => {
+        if (!cancelled) setPlanAccessState({ workspaceId, data: null });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [workspace]);
 
   const conceal = useCallback(() => {
     generation.current += 1;
@@ -328,6 +375,119 @@ export function WorkspacePage({ locale }: { locale: Locale }) {
             {copy.identifier} <bdi>{workspace.id}</bdi>
           </p>
           <WorkspaceSettings locale={locale} editor={editor} />
+          {session && (
+            <>
+              <WorkspaceProfile
+                key={"profile:" + workspace.id + ":" + session.account.email}
+                locale={locale}
+                workspace={workspace.id}
+              />
+              <WorkspaceLocations
+                key={"locations:" + workspace.id + ":" + session.account.email}
+                locale={locale}
+                workspace={workspace.id}
+                defaultTimeZone={workspace.time_zone}
+              />
+              <WorkspaceServices
+                key={"services:" + workspace.id + ":" + session.account.email}
+                locale={locale}
+                workspace={workspace.id}
+                defaultCurrency={workspace.currency}
+              />
+              <WorkspaceProviders
+                key={"providers:" + workspace.id + ":" + session.account.email}
+                locale={locale}
+                workspace={workspace.id}
+              />
+              <WorkspaceSchedule
+                key={"schedule:" + workspace.id + ":" + session.account.email}
+                locale={locale}
+                workspace={workspace.id}
+              />
+              <WorkspaceAppointmentPolicy
+                key={
+                  "booking-policy:" + workspace.id + ":" + session.account.email
+                }
+                locale={locale}
+                workspace={workspace.id}
+              />
+              <WorkspaceAppointmentAvailability
+                key={
+                  "availability:" + workspace.id + ":" + session.account.email
+                }
+                locale={locale}
+                workspace={workspace.id}
+              />
+              <WorkspaceAppointmentRequests
+                key={
+                  "appointment-requests:" +
+                  workspace.id +
+                  ":" +
+                  session.account.email
+                }
+                locale={locale}
+                workspace={workspace.id}
+              />
+              <WorkspaceAppointmentCalendar
+                key={
+                  "appointment-calendar:" +
+                  workspace.id +
+                  ":" +
+                  session.account.email
+                }
+                locale={locale}
+                workspace={workspace.id}
+              />
+              <WorkspaceCustomers
+                key={"customers:" + workspace.id + ":" + session.account.email}
+                locale={locale}
+                workspace={workspace.id}
+              />
+              <WorkspaceOnboarding
+                key={"onboarding:" + workspace.id + ":" + session.account.email}
+                locale={locale}
+                workspace={workspace.id}
+              />
+              <WorkspaceCredentials
+                key={"cred:" + workspace.id + ":" + session.account.email}
+                locale={locale}
+                workspace={workspace.id}
+              />
+              <WorkspaceWebhooks
+                key={"webhooks:" + workspace.id + ":" + session.account.email}
+                locale={locale}
+                workspace={workspace.id}
+              />
+              <WorkspaceWebhookDeliveries
+                key={"deliveries:" + workspace.id + ":" + session.account.email}
+                locale={locale}
+                workspace={workspace.id}
+              />
+              <WorkspaceDailySummary
+                key={
+                  "daily-summary:" + workspace.id + ":" + session.account.email
+                }
+                locale={locale}
+                workspace={workspace.id}
+              />
+              {planAccess && (
+                <WorkspacePlanAccess
+                  key={
+                    "plan-access:" + workspace.id + ":" + session.account.email
+                  }
+                  locale={locale}
+                  snapshot={planAccess}
+                />
+              )}
+              <WorkspaceSupportAccess
+                key={
+                  "support-access:" + workspace.id + ":" + session.account.email
+                }
+                locale={locale}
+                workspace={workspace.id}
+              />
+            </>
+          )}
         </>
       )}
       {ready && !workspace && !scopeDenied && (

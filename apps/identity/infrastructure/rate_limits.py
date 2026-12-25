@@ -1,20 +1,24 @@
 from django.conf import settings
-from django.utils.crypto import salted_hmac
-from redis import Redis
-from redis.exceptions import RedisError
 
 from apps.identity.application.ports import Admission, DependencyUnavailable
-from modora.redis_admission import ADMIT
+from modora.redis_admission import RateLimitUnavailable, SharedRateLimiter
 
 
 class RedisAdmission:
     def __init__(self, url, namespace):
-        self.client = Redis.from_url(url, socket_connect_timeout=2, socket_timeout=2)
+        self.limiter = SharedRateLimiter(url, namespace, "identity.registration.limit")
+        self.client = self.limiter.client
         self.namespace = namespace
 
     def key(self, scope, value):
-        digest = salted_hmac("identity.registration.limit", value).hexdigest()
-        return f"{self.namespace}:{scope}:{digest}"
+        return self.limiter.key(scope, value)
+
+    def _admit_budgets(self, budgets):
+        try:
+            decision = self.limiter.admit(None, budgets)
+        except RateLimitUnavailable as error:
+            raise DependencyUnavailable from error
+        return Admission(allowed=decision.allowed, retry_after=decision.retry_after)
 
     def admit(self, operation, source, address):
         limits = settings.REGISTRATION_LIMITS
@@ -42,13 +46,7 @@ class RedisAdmission:
             ]
         else:
             raise ValueError("Unknown operation")
-        keys = [self.key(scope, value) for scope, value, _, _ in budgets]
-        args = [number for _, _, limit, ttl in budgets for number in (limit, ttl)]
-        try:
-            retry = int(self.client.eval(ADMIT, len(keys), *keys, *args))
-        except RedisError as error:
-            raise DependencyUnavailable from error
-        return Admission(allowed=not retry, retry_after=retry)
+        return self._admit_budgets(budgets)
 
 
 def configured_admission():
@@ -77,13 +75,7 @@ class RecoveryAdmission(RedisAdmission):
             ]
         else:
             raise ValueError("Unknown operation")
-        keys = [self.key(scope, value) for scope, value, _, _ in budgets]
-        args = [number for _, _, limit, ttl in budgets for number in (limit, ttl)]
-        try:
-            retry = int(self.client.eval(ADMIT, len(keys), *keys, *args))
-        except RedisError as error:
-            raise DependencyUnavailable from error
-        return Admission(allowed=not retry, retry_after=retry)
+        return self._admit_budgets(budgets)
 
 
 def configured_recovery_admission():

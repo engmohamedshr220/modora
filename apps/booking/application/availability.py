@@ -1,0 +1,183 @@
+from dataclasses import dataclass
+from datetime import date, timedelta
+from uuid import UUID
+from zoneinfo import ZoneInfo
+
+from django.db.models import Q
+from django.utils import timezone
+
+from apps.booking.application.authority import BookingNotFound, map_booking_dependencies
+from apps.booking.application.policies import appointment_buffer
+from apps.booking.domain.availability import (
+    MAX_OCCUPIED_SPAN,
+    available_slots,
+    candidate_slot,
+    candidate_slots,
+)
+from apps.booking.models import Appointment
+from apps.catalog.application.appointment_offerings import (
+    get_appointment_offering,
+    list_appointment_offerings,
+)
+from apps.catalog.application.schedule_exceptions import effective_provider_schedule_days
+from apps.catalog.application.schedules import ScheduleNotFound
+from apps.workspaces.application.entitlements import require_module_access
+from apps.workspaces.domain.entitlements import APPOINTMENT_BOOKING
+from apps.workspaces.domain.permissions import READ_APPOINTMENTS
+
+
+@dataclass(frozen=True)
+class AvailabilityQuery:
+    service_id: UUID
+    provider_id: UUID
+    location_id: UUID
+    local_date: date
+
+
+class InvalidOfferingCursor(Exception):
+    pass
+
+
+def occupied_appointment_intervals(
+    workspace_id, provider_id, start, end, now, *, exclude_appointment_id=None
+):
+    """Stream intersecting occupied intervals in start order within one workspace."""
+    queryset = Appointment.objects.filter(
+        Q(status__in=(Appointment.Status.CONFIRMED, Appointment.Status.CHECKED_IN))
+        | Q(status=Appointment.Status.REQUESTED, approval_expires_at__gt=now),
+        workspace_id=workspace_id,
+        provider_id=provider_id,
+        occupied_start__gt=start - MAX_OCCUPIED_SPAN,
+        occupied_start__lt=end,
+        occupied_end__gt=start,
+    )
+    if exclude_appointment_id is not None:
+        queryset = queryset.exclude(pk=exclude_appointment_id)
+    return (
+        queryset.order_by("occupied_start")
+        .values_list("occupied_start", "occupied_end")
+        .iterator(chunk_size=128)
+    )
+
+
+def appointment_slots(workspace_id, offering, local_date, now):
+    """Read advisory slots for an already-authorized appointment assignment."""
+    zone = ZoneInfo(offering.time_zone)
+    if local_date < now.astimezone(zone).date():
+        return ()
+    buffer = appointment_buffer(workspace_id, offering.service_id)
+    candidates = candidate_slots(
+        local_date,
+        zone,
+        offering.duration_minutes,
+        buffer["effective_buffer_before_minutes"],
+        buffer["effective_buffer_after_minutes"],
+        now,
+    )
+    return tuple(_available_candidates(workspace_id, offering, local_date, zone, candidates, now))
+
+
+def available_slot_for_start(
+    workspace_id, offering, starts_at, zone, now, *, exclude_appointment_id=None
+):
+    """Check one grid instant for a caller already holding the workspace lock."""
+    buffer = appointment_buffer(workspace_id, offering.service_id)
+    candidate = candidate_slot(
+        starts_at,
+        offering.duration_minutes,
+        buffer["effective_buffer_before_minutes"],
+        buffer["effective_buffer_after_minutes"],
+    )
+    candidates = _available_candidates(
+        workspace_id,
+        offering,
+        starts_at.astimezone(zone).date(),
+        zone,
+        (candidate,),
+        now,
+        exclude_appointment_id=exclude_appointment_id,
+    )
+    try:
+        return next(candidates, None)
+    finally:
+        candidates.close()
+
+
+def _available_candidates(
+    workspace_id, offering, local_date, zone, candidates, now, *, exclude_appointment_id=None
+):
+    if not candidates:
+        return
+    start, end = candidates[0].occupied_start, candidates[-1].occupied_end
+    try:
+        working_days = effective_provider_schedule_days(
+            workspace_id,
+            offering.provider_id,
+            offering.location_id,
+            local_date - timedelta(days=2),
+            local_date + timedelta(days=3),
+        )
+    except ScheduleNotFound as error:
+        raise BookingNotFound from error
+    occupied = occupied_appointment_intervals(
+        workspace_id,
+        offering.provider_id,
+        start,
+        end,
+        now,
+        exclude_appointment_id=exclude_appointment_id,
+    )
+    try:
+        yield from available_slots(candidates, zone, working_days, occupied)
+    finally:
+        occupied.close()
+
+
+def _slot_payload(slot, zone):
+    return {
+        "starts_at": slot.start.isoformat().replace("+00:00", "Z"),
+        "ends_at": slot.end.isoformat().replace("+00:00", "Z"),
+        "local_starts_at": slot.start.astimezone(zone).isoformat(),
+        "local_ends_at": slot.end.astimezone(zone).isoformat(),
+    }
+
+
+def availability_snapshot(workspace_id, offering, local_date):
+    slots = appointment_slots(workspace_id, offering, local_date, timezone.now())
+    zone = ZoneInfo(offering.time_zone)
+    return {
+        "service_id": str(offering.service_id),
+        "provider_id": str(offering.provider_id),
+        "location_id": str(offering.location_id),
+        "date": local_date.isoformat(),
+        "time_zone": offering.time_zone,
+        "duration_minutes": offering.duration_minutes,
+        "slots": [_slot_payload(slot, zone) for slot in slots],
+    }
+
+
+class AvailabilityService:
+    def __init__(self, authority):
+        self.authority = authority
+
+    def _authorize(self, actor, workspace_id):
+        self.authority.authorize(actor, workspace_id, READ_APPOINTMENTS)
+        require_module_access(workspace_id, APPOINTMENT_BOOKING)
+
+    @map_booking_dependencies()
+    def offerings(self, actor, workspace_id, cursor=None):
+        self._authorize(actor, workspace_id)
+        try:
+            return list_appointment_offerings(workspace_id, cursor)
+        except ValueError as error:
+            raise InvalidOfferingCursor from error
+
+    @map_booking_dependencies()
+    def availability(self, actor, workspace_id, query):
+        self._authorize(actor, workspace_id)
+        offering = get_appointment_offering(
+            workspace_id, query.service_id, query.provider_id, query.location_id
+        )
+        if offering is None:
+            raise BookingNotFound
+        return availability_snapshot(workspace_id, offering, query.local_date)

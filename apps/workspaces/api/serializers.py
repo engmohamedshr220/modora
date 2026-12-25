@@ -82,3 +82,27 @@ def parse_settings(request):
     if errors:
         return None, workspace_problem(request, "validation_error", fields=errors)
     return (data, tag), None
+
+
+def parse_onboarding_json(request, *, max_bytes=16384):
+    if request.content_type != "application/json":
+        return None, workspace_problem(request, "unsupported_media_type")
+    try:
+        length = int(request.META.get("CONTENT_LENGTH") or 0)
+        if length < 0:
+            raise ValueError
+        if length > max_bytes:
+            return None, workspace_problem(request, "payload_too_large")
+        body = request.read(max_bytes + 1)
+        if len(body) > max_bytes:
+            return None, workspace_problem(request, "payload_too_large")
+        data = json.loads(body.decode("utf-8"), object_pairs_hook=unique_object)
+    except (ValueError, UnicodeError, RequestDataTooBig, RecursionError):
+        return None, workspace_problem(request, "validation_error", fields=[("body", "invalid")])
+    if not isinstance(data, dict):
+        return None, workspace_problem(request, "validation_error", fields=[("body", "invalid")])
+    return (
+        data,
+        request.headers.get("If-Match"),
+        request.headers.get("Idempotency-Key"),
+    ), None

@@ -1,6 +1,7 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from functools import wraps
+from uuid import UUID
 
 from django.contrib.auth import get_user_model
 from django.db import DatabaseError, transaction
@@ -29,6 +30,13 @@ class CurrentSession:
     idle_expires_at: datetime
     absolute_expires_at: datetime
     server_time: datetime
+
+
+@dataclass(frozen=True)
+class VerifiedBookingAccount:
+    id: UUID
+    email: str = field(repr=False)
+    canonical_email: str = field(repr=False)
 
 
 def database_available(method):
@@ -128,8 +136,7 @@ class SessionService:
             raise AuthenticationRequired
         return session.account_id
 
-    @database_available
-    def locked_account_id(self, token):
+    def _require_locked_current(self, token):
         from django.db import connection
 
         if not connection.in_atomic_block:
@@ -137,7 +144,16 @@ class SessionService:
         session = self.locked_session(token)
         if not self.is_live(session, self.clock()):
             raise AuthenticationRequired
-        return session.account_id
+        return session
+
+    @database_available
+    def locked_account_id(self, token):
+        return self._require_locked_current(token).account_id
+
+    @database_available
+    def locked_booking_account(self, token):
+        account = self._require_locked_current(token).account
+        return VerifiedBookingAccount(account.pk, account.email, account.canonical_email)
 
     @staticmethod
     def is_live(session, now):
@@ -245,3 +261,9 @@ def locked_account_id(token):
     from apps.identity.bootstrap import session_service
 
     return session_service().locked_account_id(token)
+
+
+def locked_booking_account(token):
+    from apps.identity.bootstrap import session_service
+
+    return session_service().locked_booking_account(token)

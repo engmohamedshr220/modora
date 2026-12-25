@@ -22,9 +22,13 @@ INSTALLED_APPS = [
     "apps.identity.apps.IdentityConfig",
     "apps.workspaces.apps.WorkspacesConfig",
     "apps.integrations.apps.IntegrationsConfig",
+    "apps.catalog.apps.CatalogConfig",
+    "apps.booking.apps.BookingConfig",
+    "apps.customers.apps.CustomersConfig",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "modora.api.transport.V1ContractMiddleware",
     "apps.identity.api.session_transport.SessionResponseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -60,7 +64,12 @@ CELERY_RESULT_BACKEND = required_setting("CELERY_RESULT_BACKEND")
 CELERY_TASK_SERIALIZER = "json"
 CELERY_RESULT_SERIALIZER = "json"
 CELERY_ACCEPT_CONTENT = ["json"]
-CELERY_IMPORTS = ("modora.tasks", "apps.identity.tasks")
+CELERY_IMPORTS = (
+    "modora.tasks",
+    "apps.identity.tasks",
+    "apps.integrations.tasks",
+    "apps.booking.tasks",
+)
 CELERY_TASK_ALWAYS_EAGER = False
 CELERY_TASK_PUBLISH_RETRY = False
 CELERY_BROKER_CONNECTION_TIMEOUT = 3
@@ -156,6 +165,21 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": 60.0,
         "options": {"expires": 55},
     },
+    "integrations-idempotency-cleanup": {
+        "task": "integrations.purge_expired_idempotency_records",
+        "schedule": 3600.0,
+        "options": {"expires": 3500},
+    },
+    "integrations-webhook-delivery-sweep": {
+        "task": "integrations.sweep_webhook_deliveries",
+        "schedule": 30.0,
+        "options": {"expires": 28},
+    },
+    "booking-notification-sweep": {
+        "task": "booking.sweep_notifications",
+        "schedule": 30.0,
+        "options": {"expires": 28},
+    },
 }
 # Django's development server and request error logger include request paths.
 # Registration accepts secrets only in bodies; suppress these logs as well.
@@ -174,3 +198,76 @@ WORKSPACE_CREATE_LIMITS = {"account": (10, 60), "source": (60, 60)}
 
 WORKSPACE_SETTINGS_RATE_NAMESPACE = "modora:workspaces:settings:v1"
 WORKSPACE_SETTINGS_LIMITS = {"account_workspace": (30, 60), "source": (120, 60)}
+
+WORKSPACE_ONBOARDING_RATE_NAMESPACE = "modora:workspaces:onboarding:v1"
+WORKSPACE_ONBOARDING_LIMITS = {"account_workspace": (30, 60), "source": (120, 60)}
+
+IDEMPOTENCY_RETENTION_HOURS = 24
+
+CREDENTIAL_LIMITS = {
+    "list": (("account_workspace", 60, 60), ("source", 120, 60)),
+    "mutate": (("account_workspace", 10, 60), ("source", 30, 60)),
+    "revoke": (("account_workspace", 30, 60), ("source", 60, 60)),
+    "bearer_source": (("source", 120, 60),),
+    "bearer_verified": (("credential", 60, 60), ("workspace", 300, 60)),
+}
+
+WEBHOOK_SIGNING_SECRET_KEY = os.environ.get("WEBHOOK_SIGNING_SECRET_KEY", "")
+WEBHOOK_ALLOW_LOOPBACK_HTTP = os.environ.get("WEBHOOK_ALLOW_LOOPBACK_HTTP") == "1"
+WEBHOOK_SECRET_ROTATION_GRACE_HOURS = 24
+WEBHOOK_LIMITS = {
+    "list": (("account_workspace", 60, 60), ("source", 120, 60)),
+    "mutate": (("account_workspace", 10, 60), ("source", 30, 60)),
+    "toggle": (("account_workspace", 30, 60), ("source", 60, 60)),
+}
+
+WEBHOOK_DELIVERY_TIMEOUT_SECONDS = 5
+WEBHOOK_DELIVERY_MAX_ATTEMPTS = 5
+WEBHOOK_DELIVERY_BACKOFF_SECONDS = (60, 300, 1800, 7200)
+WEBHOOK_DELIVERY_STALE_SECONDS = 120
+WEBHOOK_DELIVERY_SWEEP_BATCH = 100
+WEBHOOK_DELIVERY_HISTORY_LIMITS = {
+    "list": (("account_workspace", 60, 60), ("source", 120, 60)),
+    "replay": (("account_workspace", 20, 60), ("source", 60, 60)),
+}
+
+CATALOG_PROFILE_RATE_NAMESPACE = "modora:catalog:profile:v1"
+CATALOG_PROFILE_LIMITS = {
+    "read": (("account_workspace", 60, 60), ("source", 120, 60)),
+    "write": (("account_workspace", 30, 60), ("source", 60, 60)),
+}
+
+CATALOG_LOCATION_RATE_NAMESPACE = "modora:catalog:locations:v1"
+CATALOG_LOCATION_LIMITS = {
+    "read": (("account_workspace", 60, 60), ("source", 120, 60)),
+    "write": (("account_workspace", 30, 60), ("source", 60, 60)),
+}
+
+CATALOG_SERVICE_RATE_NAMESPACE = "modora:catalog:services:v1"
+CATALOG_SERVICE_LIMITS = {
+    "read": (("account_workspace", 60, 60), ("source", 120, 60)),
+    "write": (("account_workspace", 30, 60), ("source", 60, 60)),
+}
+
+CATALOG_PROVIDER_RATE_NAMESPACE = "modora:catalog:providers:v1"
+CATALOG_PROVIDER_LIMITS = {
+    "read": (("account_workspace", 60, 60), ("source", 120, 60)),
+    "write": (("account_workspace", 30, 60), ("source", 60, 60)),
+}
+
+CATALOG_PUBLIC_PROFILE_RATE_NAMESPACE = "modora:catalog:public_profile:v1"
+CATALOG_PUBLIC_PROFILE_LIMITS = {
+    "read": (("source", 120, 60),),
+}
+
+CUSTOMERS_RATE_NAMESPACE = "modora:customers:v1"
+CUSTOMERS_LIMITS = {
+    "read": (("account_workspace", 60, 60), ("source", 120, 60)),
+    "write": (("account_workspace", 30, 60), ("source", 60, 60)),
+}
+
+
+PUBLIC_BOOKING_LIMITS = {
+    "read": (("source", 120, 60),),
+    "write": (("source", 20, 60),),
+}

@@ -1,47 +1,66 @@
 from django.conf import settings
-from django.utils.crypto import salted_hmac
-from redis import Redis
-from redis.exceptions import RedisError
 
 from apps.workspaces.application.ports import Admission, Unavailable
-from modora.redis_admission import ADMIT
+from modora.redis_admission import RateLimitUnavailable, SharedRateLimiter
 
 
 class WorkspaceAdmission:
     def __init__(self, url, namespace):
-        self.client = Redis.from_url(url, socket_connect_timeout=2, socket_timeout=2)
+        self.limiter = SharedRateLimiter(url, namespace, "workspace.provision.limit")
+        self.client = self.limiter.client
         self.namespace = namespace
 
     def admit(self, account_id, source):
-        values = (("account", str(account_id)), ("source", source))
-        keys = [
-            f"{self.namespace}:{scope}:{salted_hmac('workspace.provision.limit', value).hexdigest()}"
-            for scope, value in values
+        budgets = [
+            ("account", str(account_id), *settings.WORKSPACE_CREATE_LIMITS["account"]),
+            ("source", source, *settings.WORKSPACE_CREATE_LIMITS["source"]),
         ]
-        args = [number for scope, _ in values for number in settings.WORKSPACE_CREATE_LIMITS[scope]]
         try:
-            retry = int(self.client.eval(ADMIT, len(keys), *keys, *args))
-        except RedisError as error:
+            decision = self.limiter.admit(None, budgets)
+        except RateLimitUnavailable as error:
             raise Unavailable from error
-        return Admission(not retry, retry)
+        return Admission(decision.allowed, decision.retry_after)
 
 
 class SettingsAdmission:
     def __init__(self, url, namespace):
-        self.client = Redis.from_url(url, socket_connect_timeout=2, socket_timeout=2)
+        self.limiter = SharedRateLimiter(url, namespace, "workspace.settings.limit")
+        self.client = self.limiter.client
         self.namespace = namespace
 
     def admit(self, account_id, workspace_id, source):
-        values = (("account_workspace", f"{account_id}:{workspace_id}"), ("source", source))
-        keys = [
-            f"{self.namespace}:{scope}:{salted_hmac('workspace.settings.limit', value).hexdigest()}"
-            for scope, value in values
-        ]
-        args = [
-            number for scope, _ in values for number in settings.WORKSPACE_SETTINGS_LIMITS[scope]
+        budgets = [
+            (
+                "account_workspace",
+                f"{account_id}:{workspace_id}",
+                *settings.WORKSPACE_SETTINGS_LIMITS["account_workspace"],
+            ),
+            ("source", source, *settings.WORKSPACE_SETTINGS_LIMITS["source"]),
         ]
         try:
-            retry = int(self.client.eval(ADMIT, len(keys), *keys, *args))
-        except RedisError as error:
+            decision = self.limiter.admit(None, budgets)
+        except RateLimitUnavailable as error:
             raise Unavailable from error
-        return Admission(not retry, retry)
+        return Admission(decision.allowed, decision.retry_after)
+
+
+class OnboardingAdmission:
+    def __init__(self, url, namespace):
+        self.limiter = SharedRateLimiter(url, namespace, "workspace.onboarding.limit")
+        self.client = self.limiter.client
+        self.namespace = namespace
+
+    def admit(self, account_id, workspace_id, source):
+        budgets = [
+            (
+                "account_workspace",
+                f"{account_id}:{workspace_id}",
+                *settings.WORKSPACE_ONBOARDING_LIMITS["account_workspace"],
+            ),
+            ("source", source, *settings.WORKSPACE_ONBOARDING_LIMITS["source"]),
+        ]
+        try:
+            decision = self.limiter.admit(None, budgets)
+        except RateLimitUnavailable as error:
+            raise Unavailable from error
+        return Admission(decision.allowed, decision.retry_after)

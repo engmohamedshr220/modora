@@ -6,6 +6,13 @@ from django.utils import timezone
 
 from apps.identity.application.ports import AuthenticationRequired, DependencyUnavailable
 from apps.integrations.application.events import record_workspace_updated
+from apps.integrations.application.idempotency import (
+    IdempotencyInProgress,
+    IdempotencyKeyInvalid,
+    IdempotencyKeyReused,
+    IdempotencyScope,
+    IdempotencyService,
+)
 from apps.workspaces.application.audit import record_workspace_settings_change
 from apps.workspaces.application.database import database_failure
 from apps.workspaces.application.permissions import memberships_granting
@@ -122,3 +129,84 @@ class SettingsService:
             if isinstance(error.__cause__, DatabaseError):
                 raise database_failure(error.__cause__) from error
             raise Unavailable from error
+
+    def read_by_credential(self, workspace_id):
+        try:
+            workspace = Workspace.objects.filter(pk=workspace_id).first()
+            if workspace is None:
+                raise SettingsNotFound
+            return settings_snapshot(workspace)
+        except DatabaseError as error:
+            raise database_failure(error) from error
+
+    def update_by_credential(
+        self,
+        credential_id,
+        workspace_id,
+        values,
+        expected_etag,
+        request_id,
+        *,
+        idempotency_key=None,
+    ):
+        try:
+            if not values or set(values) - CHOICES.keys():
+                raise SettingsValidation([("body", "invalid")])
+            errors = validate_settings(values)
+            if errors:
+                raise SettingsValidation(errors)
+
+            def _apply():
+                self.locks.set_timeout()
+                workspace = Workspace.objects.select_for_update().filter(pk=workspace_id).first()
+                if workspace is None:
+                    raise SettingsNotFound
+                snapshot = settings_snapshot(workspace)
+                if expected_etag != snapshot.etag:
+                    raise StaleSettings
+                changes = {
+                    field: value
+                    for field, value in values.items()
+                    if getattr(workspace, field) != value
+                }
+                if changes:
+                    for field, value in changes.items():
+                        setattr(workspace, field, value)
+                    workspace.updated_at = max(
+                        timezone.now(), workspace.updated_at + timedelta(microseconds=1)
+                    )
+                    workspace.save(update_fields=[*changes, "updated_at"])
+                    snapshot = settings_snapshot(workspace)
+                    record_workspace_updated(
+                        workspace_id=workspace.pk,
+                        updated_at=workspace.updated_at,
+                        request_id=request_id,
+                        defaults=snapshot.body,
+                        actor_type="api_credential",
+                        actor_id=credential_id,
+                    )
+                return snapshot
+
+            if idempotency_key is None:
+                with transaction.atomic(durable=True):
+                    return _apply(), False
+
+            scope = IdempotencyScope(
+                workspace_id=workspace_id,
+                caller_type="api_credential",
+                caller_id=credential_id,
+                operation="workspaces.settings.update",
+                method="PATCH",
+                route="/v1/workspaces/current",
+            )
+            outcome = IdempotencyService().run_atomic(
+                scope,
+                idempotency_key,
+                {"values": values, "if_match": expected_etag},
+                lambda: (200, {"body": (snap := _apply()).body, "etag": snap.etag}),
+            )
+            return SettingsSnapshot(outcome.body["body"], outcome.body["etag"]), outcome.replayed
+        except (IdempotencyKeyInvalid, IdempotencyKeyReused, IdempotencyInProgress):
+            raise
+        except (OperationalError, InterfaceError) as error:
+            raise database_failure(error) from error

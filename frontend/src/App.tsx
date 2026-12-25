@@ -1,18 +1,13 @@
 import { useState } from "react";
 import { applyDocumentLocale } from "./i18n/document";
 import { saveLocale } from "./i18n/locale";
-import {
-  directions,
-  locales,
-  messages,
-  registrationMessages,
-  sessionMessages,
-  type Locale,
-} from "./i18n/messages";
+import { directions, locales, messages, type Locale } from "./i18n/messages";
 import { RecoveryPage } from "./recovery/RecoveryPage";
 import { RegistrationPage } from "./registration/RegistrationPage";
 import { SignInPage } from "./session/SignInPage";
 import { AccountPage } from "./session/AccountPage";
+import { LandingPage } from "./public/LandingPage";
+import { PublicProfilePage } from "./public/PublicProfilePage";
 import { WorkspacePage } from "./workspaces/WorkspacePage";
 import "./styles.css";
 
@@ -25,6 +20,7 @@ export function App({ initialLocale }: { initialLocale: Locale }) {
   const [locale, setLocale] = useState(initialLocale);
   const copy = messages[locale];
   const path = window.location.pathname;
+  const publicMatch = path.match(/^\/p\/([^/]+)\/?$/);
 
   function selectLocale(next: Locale) {
     applyDocumentLocale(next);
@@ -69,7 +65,12 @@ export function App({ initialLocale }: { initialLocale: Locale }) {
         </div>
       </header>
       <main className="page-content">
-        {path === "/recover-account" ? (
+        {publicMatch ? (
+          <PublicProfilePage
+            locale={locale}
+            slug={decodeURIComponent(publicMatch[1])}
+          />
+        ) : path === "/recover-account" ? (
           <RecoveryPage locale={locale} />
         ) : path === "/sign-in" ? (
           <SignInPage locale={locale} />
@@ -80,15 +81,7 @@ export function App({ initialLocale }: { initialLocale: Locale }) {
         ) : path === "/register" ? (
           <RegistrationPage locale={locale} />
         ) : (
-          <>
-            <h1>{copy.heading}</h1>
-            <p>
-              <a href="/register">{registrationMessages[locale].link}</a>
-            </p>
-            <p>
-              <a href="/sign-in">{sessionMessages[locale].signIn}</a>
-            </p>
-          </>
+          <LandingPage locale={locale} />
         )}
       </main>
     </>

@@ -202,7 +202,7 @@ for (const locale of ["en", "ar"] as const) {
       await page.getByRole("button", { name: copy.edit }).click();
       await expect(page.getByLabel(copy.language)).toBeFocused();
       await page.getByLabel(copy.currency).selectOption("SAR");
-      await page.getByRole("button", { name: copy.save }).click();
+      await page.getByRole("button", { name: copy.save, exact: true }).click();
       await expect(
         page.getByRole("status").filter({ hasText: copy.saved }),
       ).toBeVisible();
@@ -229,16 +229,20 @@ test("field errors and cooldown preserve the draft", async ({ page }) => {
   await page.getByRole("button", { name: "Edit settings" }).click();
   await page.getByLabel("Currency").selectOption("USD");
   state.next("invalid");
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByLabel("Currency")).toBeFocused();
   await expect(page.getByLabel("Currency")).toHaveAttribute(
     "aria-invalid",
     "true",
   );
   state.next("limited");
-  await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("button", { name: "Save" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Save" })).toBeEnabled();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Save", exact: true }),
+  ).toBeDisabled();
+  await expect(
+    page.getByRole("button", { name: "Save", exact: true }),
+  ).toBeEnabled();
   await expect(page.getByLabel("Currency")).toHaveValue("USD");
 });
 
@@ -253,7 +257,7 @@ test("stale edits require explicit review and a separate save", async ({
   await expect(page.getByLabel("العملة")).toHaveValue("USD");
   await page.getByRole("button", { name: "English" }).click();
   state.external({ time_zone: "Asia/Dubai" });
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(
     page.getByText("Settings changed. Review the latest values before saving."),
   ).toBeVisible();
@@ -265,7 +269,7 @@ test("stale edits require explicit review and a separate save", async ({
   await expect(page.getByLabel("Time zone")).toHaveValue("Asia/Dubai");
   await expect(page.getByLabel("Currency")).toHaveValue("USD");
   expect(state.patches).toHaveLength(1);
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Settings saved.")).toBeVisible();
   expect(state.patches[1]).toEqual({
     body: { currency: "USD" },
@@ -282,7 +286,7 @@ test("lost committed response is reconciled without a second patch", async ({
   await page.getByRole("button", { name: "Edit settings" }).click();
   await page.getByLabel("Currency").selectOption("SAR");
   state.next("lost");
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Settings saved.")).toBeVisible();
   await expect(page.getByText("Saudi riyal (SAR)")).toBeVisible();
   expect(state.patches).toHaveLength(1);
@@ -295,9 +299,11 @@ test("failed reconciliation requires a retry and review", async ({ page }) => {
   await page.getByLabel("Currency").selectOption("USD");
   state.next("lost-before");
   state.failRead(true);
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("button", { name: "Retry check" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Save" })).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Save", exact: true }),
+  ).toHaveCount(0);
   state.failRead(false);
   await page.getByRole("button", { name: "Retry check" }).click();
   await expect(
@@ -320,12 +326,16 @@ test("known unavailable save rechecks before allowing another attempt", async ({
   await page.getByRole("button", { name: "Edit settings" }).click();
   await page.getByLabel("Currency").selectOption("USD");
   state.next("unavailable");
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(
     page.getByText("Please wait before saving again."),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Save" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Save" })).toBeEnabled();
+  await expect(
+    page.getByRole("button", { name: "Save", exact: true }),
+  ).toBeDisabled();
+  await expect(
+    page.getByRole("button", { name: "Save", exact: true }),
+  ).toBeEnabled();
   await expect(page.getByLabel("Currency")).toHaveValue("USD");
   expect(state.patches).toHaveLength(1);
 });
@@ -336,7 +346,7 @@ test("account change fences a delayed save response", async ({ page }) => {
   await page.getByRole("button", { name: "Edit settings" }).click();
   await page.getByLabel("Currency").selectOption("USD");
   state.next("hold");
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(() => state.patches.length).toBe(1);
   state.switchAccount();
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -376,7 +386,7 @@ for (const locale of ["en", "ar"] as const) {
     await page.getByRole("button", { name: copy.edit }).click();
     await page.getByLabel(copy.currency).selectOption("USD");
     state.next("hold");
-    await page.getByRole("button", { name: copy.save }).click();
+    await page.getByRole("button", { name: copy.save, exact: true }).click();
     await expect.poll(() => state.patches.length).toBe(1);
 
     try {
@@ -393,6 +403,8 @@ for (const locale of ["en", "ar"] as const) {
     await expect(page.getByText(initial.id, { exact: true })).toHaveCount(0);
     await expect(page.getByLabel(copy.currency)).toHaveCount(0);
     await expect(page.getByRole("button", { name: copy.edit })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: copy.save })).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: copy.save, exact: true }),
+    ).toHaveCount(0);
   });
 }

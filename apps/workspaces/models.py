@@ -74,7 +74,10 @@ class WorkspaceEntitlement(models.Model):
             ),
             models.CheckConstraint(
                 condition=(
-                    models.Q(module_code="professional_profile", unit_limit__isnull=True)
+                    models.Q(
+                        module_code__in=("professional_profile", "appointment_booking"),
+                        unit_limit__isnull=True,
+                    )
                     | models.Q(
                         module_code="service_catalog",
                         unit_limit__isnull=False,
@@ -104,7 +107,13 @@ class WorkspaceAuditEntry(models.Model):
     class Meta:
         constraints = [
             models.CheckConstraint(
-                condition=models.Q(action__in=["workspace.created", "workspace.settings_updated"]),
+                condition=models.Q(
+                    action__in=[
+                        "workspace.created",
+                        "workspace.settings_updated",
+                        "workspace.support_inspected",
+                    ]
+                ),
                 name="workspace_audit_valid_action",
             ),
             models.UniqueConstraint(
@@ -121,3 +130,61 @@ class WorkspaceAuditEntry(models.Model):
 
     def __str__(self):
         return str(self.pk)
+
+
+class WorkspaceOnboarding(models.Model):
+    STATUS_CHOICES = [
+        ("in_progress", "in_progress"),
+        ("confirmed", "confirmed"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    workspace = models.OneToOneField(Workspace, on_delete=models.PROTECT, related_name="onboarding")
+    status = models.CharField(max_length=16, choices=STATUS_CHOICES, default="in_progress")
+    current_step = models.CharField(max_length=40, default="profile")
+    selected_modules = models.JSONField(default=list)
+    draft_payload = models.JSONField(default=dict)
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+    version = models.PositiveIntegerField(default=1)
+    created_at = models.DateTimeField()
+    updated_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(status__in=["in_progress", "confirmed"]),
+                name="workspace_onboarding_valid_status",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(version__gte=1),
+                name="workspace_onboarding_positive_version",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(status="in_progress", confirmed_at__isnull=True)
+                    | models.Q(status="confirmed", confirmed_at__isnull=False)
+                ),
+                name="workspace_onboarding_confirmed_at_matches_status",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(updated_at__gte=models.F("created_at")),
+                name="workspace_onboarding_valid_timestamps",
+            ),
+        ]
+
+    def __str__(self):
+        return f"onboarding:{self.status} ({self.workspace_id})"
+
+
+class WaitlistEntry(models.Model):
+    fingerprint = models.CharField(max_length=64, unique=True)
+    email = models.EmailField(max_length=254)
+    locale = models.CharField(max_length=2, default="en")
+    offering_slug = models.CharField(max_length=64)
+    consent_given_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "workspaces_waitlist_entry"
+
+    def __str__(self):
+        return f"{self.offering_slug}:{self.fingerprint[:8]}"

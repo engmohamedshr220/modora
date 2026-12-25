@@ -1,12 +1,13 @@
 import json
-import uuid
 from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.core.exceptions import RequestDataTooBig, SuspiciousOperation
-from django.http import HttpResponse, JsonResponse
+from django.http import HttpResponse
 from django.utils.cache import patch_vary_headers
 from django.views.csrf import csrf_failure as django_csrf_failure
+
+from modora.api.transport import problem_response, resolve_request_id
 
 PREFIX = "/v1/identity/sessions"
 PROBLEMS = {
@@ -33,13 +34,7 @@ PROBLEMS = {
 
 
 def request_id(request):
-    supplied = request.headers.get("Modora-Request-Id", "")
-    try:
-        if str(uuid.UUID(supplied)) == supplied:
-            return supplied
-    except ValueError:
-        pass
-    return str(uuid.uuid4())
+    return resolve_request_id(request)
 
 
 class SessionResponseMiddleware:
@@ -49,12 +44,23 @@ class SessionResponseMiddleware:
     def __call__(self, request):
         if not is_identity_browser_path(request.path):
             return self.get_response(request)
-        request.modora_request_id = request_id(request)
+        if not getattr(request, "modora_request_id", None):
+            request.modora_request_id = request_id(request)
         response = self.get_response(request)
         response["Modora-Request-Id"] = request.modora_request_id
         response["Cache-Control"] = "no-store"
-        patch_vary_headers(response, ["Cookie", "Accept-Language"])
-        if request.path == "/v1/workspaces/current":
+        if request.path == "/v1/api_credentials/self":
+            patch_vary_headers(response, ["Authorization", "Accept-Language"])
+        else:
+            patch_vary_headers(response, ["Cookie", "Accept-Language"])
+        if (
+            request.path == "/v1/workspaces/current"
+            or is_catalog_path(request.path)
+            or is_customers_path(request.path)
+            or is_onboarding_path(request.path)
+        ):
+            patch_vary_headers(response, ["Authorization", "Modora-Workspace"])
+        elif is_credential_management_path(request.path) or is_webhook_path(request.path):
             patch_vary_headers(response, ["Modora-Workspace"])
         return response
 
@@ -70,11 +76,100 @@ def is_identity_browser_path(path):
         or path == prefix
         or path.startswith(prefix + "/")
         or is_workspace_path(path)
+        or is_credential_path(path)
+        or is_webhook_path(path)
+        or is_catalog_path(path)
+        or is_public_booking_path(path)
+        or is_customers_path(path)
+        or is_onboarding_path(path)
     )
 
 
+def is_public_booking_path(path):
+    segments = path.split("/")
+    if (
+        len(segments) == 6
+        and segments[:4] == ["", "v1", "public", "profiles"]
+        and bool(segments[4])
+        and segments[5] in ("appointment_booking", "appointment_availability", "appointments")
+    ):
+        return True
+    return (
+        len(segments) == 8
+        and segments[:4] == ["", "v1", "public", "profiles"]
+        and bool(segments[4])
+        and segments[5] == "appointments"
+        and bool(segments[6])
+        and segments[7] in ("reschedule", "cancel")
+    )
+
+
+def is_catalog_path(path):
+    return (
+        path == "/v1/profile"
+        or path.startswith("/v1/profile/")
+        or path == "/v1/locations"
+        or path.startswith("/v1/locations/")
+        or path == "/v1/services"
+        or path.startswith("/v1/services/")
+        or path == "/v1/providers"
+        or path.startswith("/v1/providers/")
+        or path == "/v1/provider_assignments"
+        or path.startswith("/v1/provider_assignments/")
+        or path.startswith("/v1/schedules/")
+        or path.startswith("/v1/schedule_exceptions/")
+        or path == "/v1/booking_policy"
+        or path.startswith("/v1/appointment_buffers/")
+        or path
+        in (
+            "/v1/appointment_offerings",
+            "/v1/appointment_availability",
+            "/v1/appointment_calendar",
+            "/v1/workspace_metrics",
+        )
+        or path == "/v1/appointments"
+        or path.startswith("/v1/appointments/")
+    )
+
+
+def is_customers_path(path):
+    return (
+        path == "/v1/customer_identity_policy"
+        or path == "/v1/customers"
+        or path.startswith("/v1/customers/")
+    )
+
+
+def is_onboarding_path(path):
+    return path in ("/v1/onboarding", "/v1/onboarding/confirm")
+
+
 def is_workspace_path(path):
-    return path in ("/v1/workspaces", "/v1/workspaces/owned", "/v1/workspaces/current")
+    return path in (
+        "/v1/workspaces",
+        "/v1/workspaces/owned",
+        "/v1/workspaces/current",
+        "/v1/workspace_plan_access",
+        "/v1/workspace_audit_entries",
+        "/v1/workspace_support_access/inspect",
+    )
+
+
+def is_credential_path(path):
+    return path == "/v1/api_credentials" or path.startswith("/v1/api_credentials/")
+
+
+def is_credential_management_path(path):
+    return is_credential_path(path) and path != "/v1/api_credentials/self"
+
+
+def is_webhook_path(path):
+    return (
+        path == "/v1/webhook_endpoints"
+        or path.startswith("/v1/webhook_endpoints/")
+        or path == "/v1/webhook_deliveries"
+        or path.startswith("/v1/webhook_deliveries/")
+    )
 
 
 RECOVERY_PROBLEMS = {
@@ -107,33 +202,26 @@ def problem(request, code, retry=None, allow=None):
         if request.path.startswith("/v1/identity/recovery") and code in RECOVERY_PROBLEMS
         else PROBLEMS[code]
     )
-    from apps.identity.api.transport import locale_for
-
-    detail = ar if locale_for(request) == "ar" else en
-    response = JsonResponse(
-        {
-            "type": f"/problems/{code}",
-            "title": detail,
-            "status": status,
-            "code": code,
-            "detail": detail,
-            "request_id": request.modora_request_id,
-        },
-        status=status,
-        content_type="application/problem+json",
-    )
-    if retry:
-        response["Retry-After"] = str(retry)
-    if allow:
-        response["Allow"] = allow
-    return response
+    return problem_response(request, code, status, en, ar, retry=retry, allow=allow)
 
 
 def csrf_failure(request, reason=""):
-    if is_workspace_path(request.path):
+    if is_credential_path(request.path) or is_webhook_path(request.path):
+        from apps.integrations.api.transport import problem as credential_problem
+
+        return credential_problem(request, "permission_denied")
+    if is_workspace_path(request.path) or is_onboarding_path(request.path):
         from apps.workspaces.api.transport import workspace_problem
 
         return workspace_problem(request, "permission_denied")
+    if is_catalog_path(request.path):
+        from apps.catalog.api.transport import profile_problem
+
+        return profile_problem(request, "permission_denied")
+    if is_customers_path(request.path):
+        from apps.customers.api.transport import customer_problem
+
+        return customer_problem(request, "permission_denied")
     if is_identity_browser_path(request.path):
         return problem(request, "permission_denied")
     return django_csrf_failure(request, reason=reason)
@@ -142,7 +230,18 @@ def csrf_failure(request, reason=""):
 def permitted(request):
     if request.headers.get("Authorization") is not None or (
         request.headers.get("Modora-Workspace") is not None
-        and request.path != "/v1/workspaces/current"
+        and request.path
+        not in (
+            "/v1/workspaces/current",
+            "/v1/workspace_plan_access",
+            "/v1/workspace_audit_entries",
+            "/v1/workspace_support_access/inspect",
+        )
+        and not is_credential_management_path(request.path)
+        and not is_webhook_path(request.path)
+        and not is_catalog_path(request.path)
+        and not is_customers_path(request.path)
+        and not is_onboarding_path(request.path)
     ):
         return False
     origin = settings.REGISTRATION_ORIGIN
@@ -158,7 +257,14 @@ def permitted(request):
         return False
     supplied = request.headers.get("Origin")
     if request.method == "POST" or (
-        request.method == "PATCH" and request.path == "/v1/workspaces/current"
+        request.method in ("PATCH", "DELETE")
+        and (
+            request.path in ("/v1/workspaces/current", "/v1/workspace_plan_access")
+            or is_webhook_path(request.path)
+            or is_catalog_path(request.path)
+            or is_customers_path(request.path)
+            or is_onboarding_path(request.path)
+        )
     ):
         return supplied == origin
     return supplied in (None, origin)

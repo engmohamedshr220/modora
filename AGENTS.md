@@ -135,6 +135,28 @@ Write future `tasks.md` files so an implementing agent with low reasoning effort
 
 - `013-workspace-credentials` plans P2.01 scoped credential issuance, self-inspection, rotation and revocation. See `specs/013-workspace-credentials/plan.md` and follow the execution order in `specs/013-workspace-credentials/tasks.md`.
 
+- `021-professional-profile` implements P3.01 workspace professional profile management (`apps/catalog`). See `specs/021-professional-profile/plan.md` and `specs/021-professional-profile/tasks.md`.
+- `022-service-locations` implements P3.02 physical and virtual service locations. See `specs/022-service-locations/plan.md` and `specs/022-service-locations/tasks.md`.
+- `023-catalog-services` implements P3.03 catalog services with `service_catalog` unit-limit enforcement. See `specs/023-catalog-services/plan.md` and `specs/023-catalog-services/tasks.md`.
+- `024-provider-assignments` implements P3.04 providers and `(provider, service, location)` assignments. See `specs/024-provider-assignments/plan.md` and `specs/024-provider-assignments/tasks.md`.
+- `025-scoped-customers` implements P3.05 scoped customers and identity policy (`apps/customers`). See `specs/025-scoped-customers/plan.md` and `specs/025-scoped-customers/tasks.md`.
+- `026-workspace-onboarding` implements P3.06 onboarding draft save/resume and atomic confirmation. See `specs/026-workspace-onboarding/plan.md` and `specs/026-workspace-onboarding/tasks.md`.
+- `027-public-profile-publishing` implements P3.07 profile preview, publish/unpublish, unauthenticated public profile, and P3 Exit Check. See `specs/027-public-profile-publishing/plan.md` and `specs/027-public-profile-publishing/tasks.md`.
+
+- `028-provider-weekly-hours` implements P4.01 recurring hours and the appointment booking entitlement. See `specs/028-provider-weekly-hours/plan.md` and `specs/028-provider-weekly-hours/tasks.md`.
+- `029-schedule-exceptions` implements P4.02 recurring breaks, location holidays, and provider-date overrides. See `specs/029-schedule-exceptions/plan.md` and `specs/029-schedule-exceptions/tasks.md`.
+- `030-appointment-policies` implements P4.03 booking policy and service buffer overrides. See `specs/030-appointment-policies/plan.md` and `specs/030-appointment-policies/tasks.md`.
+- `031-location-availability` implements P4.04 location-time availability and appointment occupancy reads. See `specs/031-location-availability/plan.md` and `specs/031-location-availability/tasks.md`.
+- `032-atomic-appointment-reservation` implements P4.05 atomic reservation, authorized detail, and durable retries. See `specs/032-atomic-appointment-reservation/plan.md` and `specs/032-atomic-appointment-reservation/tasks.md`.
+- `033-dashboard-appointment-entry` implements P4.06 dashboard reservation, scoped customer selection, and live UI/API contention. See `specs/033-dashboard-appointment-entry/plan.md` and `specs/033-dashboard-appointment-entry/tasks.md`.
+- `034-public-appointment-booking` implements P4.07 public appointment booking under the workspace identity policy, approval deadlines, and guest management proof. See `specs/034-public-appointment-booking/plan.md` and `specs/034-public-appointment-booking/tasks.md`.
+- `035-appointment-decisions` implements P4.08 operator confirmation and decline of eligible pending appointment requests and paginated listing. See `specs/035-appointment-decisions/plan.md` and `specs/035-appointment-decisions/tasks.md`.
+- `036-appointment-rescheduling` implements P4.09 atomic in-place private and public rescheduling without losing the original slot on failure. See `specs/036-appointment-rescheduling/plan.md` and `specs/036-appointment-rescheduling/tasks.md`.
+- `037-appointment-cancellations` implements P4.10 one-time private and public cancellation releasing availability once. See `specs/037-appointment-cancellations/plan.md` and `specs/037-appointment-cancellations/tasks.md`.
+- `038-appointment-outcomes` implements P4.11 operator check-in, completion, and no-show outcome transitions. See `specs/038-appointment-outcomes/plan.md` and `specs/038-appointment-outcomes/tasks.md`.
+- `039-appointment-calendar` implements P4.12 chronological appointment calendar and bounded filtered booking history with N+1 prevention. See `specs/039-appointment-calendar/plan.md` and `specs/039-appointment-calendar/tasks.md`.
+- `040-appointment-notifications` implements P4.13 transactional bilingual appointment email notifications, lock-free Celery delivery, and privacy-safe delivery history. See `specs/040-appointment-notifications/plan.md` and `specs/040-appointment-notifications/tasks.md`.
+
 ## Active Technologies
 
 - `cryptography` is planned for protecting pending registration codes in P1.01.

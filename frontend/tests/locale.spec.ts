@@ -12,7 +12,9 @@ async function expectLocale(page: Page, locale: Locale) {
     locale === "ar" ? "Modora | الرئيسية" : "Modora | Home",
   );
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    locale === "ar" ? "الرئيسية" : "Home",
+    locale === "ar"
+      ? "أدر حجوزاتك بوضوح وثقة"
+      : "Run your bookings with clarity and confidence",
   );
   await expect(
     page.getByRole("button", { name: locale === "ar" ? "العربية" : "English" }),

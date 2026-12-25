@@ -1,14 +1,15 @@
 PROFESSIONAL_PROFILE = "professional_profile"
 SERVICE_CATALOG = "service_catalog"
+APPOINTMENT_BOOKING = "appointment_booking"
 MAX_UNIT_LIMIT = 2_147_483_647
 
 
 def is_known_module(module_code):
-    return module_code in (PROFESSIONAL_PROFILE, SERVICE_CATALOG)
+    return module_code in (PROFESSIONAL_PROFILE, SERVICE_CATALOG, APPOINTMENT_BOOKING)
 
 
 def has_valid_unit_limit(module_code, unit_limit):
-    if module_code == PROFESSIONAL_PROFILE:
+    if module_code in (PROFESSIONAL_PROFILE, APPOINTMENT_BOOKING):
         return unit_limit is None
     if module_code == SERVICE_CATALOG:
         return type(unit_limit) is int and 0 <= unit_limit <= MAX_UNIT_LIMIT

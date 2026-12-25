@@ -83,7 +83,10 @@ class RegistrationContractTests(TestCase):
         response = self.post(
             "complete", {"email": "person@example.com", "code": code, "password": "short"}
         )
-        self.assertEqual(response.json()["errors"], [{"field": "password", "code": "invalid"}])
+        self.assertEqual(
+            response.json()["errors"],
+            [{"field": "password", "code": "invalid", "message": "Check the submitted fields."}],
+        )
         self.assertNotIn("short", response.content.decode())
         self.assertEqual(
             self.post(

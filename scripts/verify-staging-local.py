@@ -32,6 +32,76 @@ def expect_rejected(config, project, owner, directory, port):
     raise ValueError("Invalid configuration was accepted")
 
 
+def seed_schedule_fixture(compose, env):
+    email = "schedule-owner@example.invalid"
+    password = secrets.token_urlsafe(24)
+    visitor_email = "staging-booker@example.invalid"
+    visitor_password = secrets.token_urlsafe(24)
+    seed_code = (ROOT / "tests/staging_schedule_fixture.py").read_text()
+    args = (email, password, visitor_email, visitor_password)
+    fixture_input = f"{seed_code}\nimport json\nprint(json.dumps(seed(*{args!r})))\n"
+    result = subprocess.run(  # noqa: S603
+        [
+            *compose,
+            "exec",
+            "-T",
+            "web",
+            "python",
+            "manage.py",
+            "shell",
+            "-c",
+            "exec(__import__('sys').stdin.read())",
+        ],
+        input=fixture_input.encode(),
+        env=env,
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
+    require(result.returncode == 0, "Weekly schedule fixture setup failed")
+    seed = json.loads(result.stdout.splitlines()[-1])
+    return {
+        "MODORA_SCHEDULE_TEST_EMAIL": email,
+        "MODORA_SCHEDULE_TEST_PASSWORD": password,
+        "MODORA_SCHEDULE_TEST_WORKSPACE": seed["workspace_id"],
+        "MODORA_SCHEDULE_TEST_CUSTOMER": seed["customer_id"],
+        "MODORA_SCHEDULE_TEST_PROVIDER": seed["provider_id"],
+        "MODORA_SCHEDULE_TEST_LOCATION": seed["location_id"],
+        "MODORA_SCHEDULE_TEST_SERVICE": seed["service_id"],
+        "MODORA_AVAILABILITY_TEST_PROVIDER": seed["availability_provider_id"],
+        "MODORA_AVAILABILITY_TEST_LOCATION": seed["availability_location_id"],
+        "MODORA_AVAILABILITY_TEST_DATE": seed["availability_date"],
+        "MODORA_AVAILABILITY_TEST_SLOT": json.dumps(seed["availability_slot"]),
+        "MODORA_PUBLIC_TEST_GUEST_SLUG": seed["guest_profile_slug"],
+        "MODORA_PUBLIC_TEST_ACCOUNT_SLUG": seed["account_profile_slug"],
+        "MODORA_PUBLIC_TEST_VISITOR_EMAIL": visitor_email,
+        "MODORA_PUBLIC_TEST_VISITOR_PASSWORD": visitor_password,
+    }
+
+
+def verify_public_bookings(compose, env):
+    fixture = (ROOT / "tests/staging_schedule_fixture.py").read_text()
+    result = subprocess.run(  # noqa: S603
+        [
+            *compose,
+            "exec",
+            "-T",
+            "web",
+            "python",
+            "manage.py",
+            "shell",
+            "-c",
+            "exec(__import__('sys').stdin.read())",
+        ],
+        input=(fixture + "\nverify_public_bookings()\n").encode(),
+        env=env,
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
+    require(result.returncode == 0, "Public booking persistence checks failed")
+
+
 def session_probe(origin, username, password):
     import urllib.error
     import urllib.request
@@ -130,6 +200,37 @@ def workspace_probe(origin, username, password):
                     )
             else:
                 raise ValueError("Workspace probe unexpectedly succeeded")
+
+
+def credential_probe(origin, username, password):
+    import urllib.error
+    import urllib.request
+
+    authorization = base64.b64encode(f"{username}:{password}".encode()).decode()
+    for path in ("/v1/api_credentials", "/v1/api_credentials/self"):
+        for authorized in (False, True):
+            headers = {"Modora-Workspace": "00000000-0000-4000-8000-000000000001"}
+            if authorized:
+                headers["Authorization"] = f"Basic {authorization}"
+            request = urllib.request.Request(origin + path, headers=headers)  # noqa: S310
+            try:
+                urllib.request.urlopen(request, timeout=5).close()  # noqa: S310
+            except urllib.error.HTTPError as error:
+                if path.endswith("/self"):
+                    require(error.code == 404, "Credential inspection exposed through staging")
+                else:
+                    require(error.code == 401, "Unexpected credential management response")
+                    if authorized:
+                        require(
+                            json.load(error).get("code") == "authentication_required",
+                            "Proxy did not reach credential management",
+                        )
+                        require(
+                            error.headers.get("Cache-Control") == "no-store",
+                            "Missing cache control",
+                        )
+            else:
+                raise ValueError("Credential probe unexpectedly succeeded")
 
 
 def main():
@@ -261,6 +362,7 @@ def main():
             session_probe(origin, "smoke", password)
             recovery_probe(origin, "smoke", password)
             workspace_probe(origin, "smoke", password)
+            credential_probe(origin, "smoke", password)
             for path in ("/", "/index.html", "/recover-account"):
                 try:
                     urllib.request.urlopen(origin + path, timeout=5).close()  # noqa: S310
@@ -280,6 +382,20 @@ def main():
                 env=browser_env,
                 timeout=120,
             )
+            browser_env.update(seed_schedule_fixture(compose, env))
+            run(
+                [
+                    "npx",
+                    "playwright",
+                    "test",
+                    "workspace-schedule-live.spec.ts",
+                    "public-appointment-booking-live.spec.ts",
+                ],
+                cwd=ROOT / "frontend",
+                env=browser_env,
+                timeout=120,
+            )
+            verify_public_bookings(compose, env)
             try:
                 run([*compose, "exec", "-T", "web", "python", "-c", "raise SystemExit(1)"], env=env)
             except ValueError:

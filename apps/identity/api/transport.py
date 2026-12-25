@@ -3,11 +3,9 @@ import ipaddress
 from django.conf import settings
 
 from apps.identity.application.ports import DependencyUnavailable
+from modora.api.transport import locale_for
 
-
-def locale_for(request):
-    first = request.headers.get("Accept-Language", "en").split(",")[0].split(";")[0].lower()
-    return "ar" if first.split("-")[0] == "ar" else "en"
+__all__ = ["locale_for", "source_address", "unique_object"]
 
 
 def source_address(request):

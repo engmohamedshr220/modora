@@ -188,7 +188,7 @@ Distinct keys for genuinely different bookings by the same customer are allowed.
 | Workspace and team | `workspace.created`, `workspace.updated`, `membership.activated`, `membership.revoked` |
 | Profile and catalog | `profile.published`, `profile.unpublished`, `location.created`, `location.updated`, `service.created`, `service.updated`, `provider.assigned`, `provider.unassigned` |
 | Customers | `customer.created`, `customer.updated` |
-| Scheduling | `schedule.updated`, `schedule_exception.created` |
+| Scheduling | `schedule.updated`, `schedule_exception.created`, `schedule_exception.updated`, `booking_policy.updated`, `appointment_buffer.updated` |
 | Appointments | `appointment.created`, `appointment.confirmed`, `appointment.declined`, `appointment.rescheduled`, `appointment.cancelled`, `appointment.checked_in`, `appointment.completed`, `appointment.no_show` |
 | Capacity | `capacity_booking.held`, `capacity_booking.confirmed`, `capacity_booking.expired`, `capacity_booking.cancelled`, `occurrence.capacity_changed` |
 | Payments and billing (P10) | `payment.succeeded`, `payment.failed`, `payment.refunded`, `billing_record.issued` |

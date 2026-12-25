@@ -1,13 +1,20 @@
+from io import StringIO
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
+from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.db import IntegrityError, OperationalError, transaction
 from django.db.transaction import TransactionManagementError
 from django.test import TestCase, TransactionTestCase
 
 from apps.workspaces.application.entitlements import require_module_access, require_module_capacity
 from apps.workspaces.application.ports import EntitlementRequired, PlanLimitReached, Unavailable
-from apps.workspaces.domain.entitlements import PROFESSIONAL_PROFILE, SERVICE_CATALOG
+from apps.workspaces.domain.entitlements import (
+    APPOINTMENT_BOOKING,
+    PROFESSIONAL_PROFILE,
+    SERVICE_CATALOG,
+)
 from apps.workspaces.models import Workspace, WorkspaceEntitlement
 from apps.workspaces.tests.helpers import make_account, service
 
@@ -26,6 +33,7 @@ class EntitlementTests(TestCase):
             (SERVICE_CATALOG, None),
             (SERVICE_CATALOG, -1),
             (PROFESSIONAL_PROFILE, 0),
+            (APPOINTMENT_BOOKING, 0),
             ("unknown", None),
             (SERVICE_CATALOG, 3),
         ]:
@@ -59,6 +67,7 @@ class EntitlementTests(TestCase):
             require_module_access(self.workspace, "unknown")
         with self.assertNumQueries(1):
             require_module_access(self.workspace, SERVICE_CATALOG)
+
         with self.assertRaises(EntitlementRequired):
             require_module_access(uuid4(), SERVICE_CATALOG)
         with self.assertRaises(EntitlementRequired):
@@ -79,6 +88,18 @@ class EntitlementTests(TestCase):
             self.assertRaises(Unavailable),
         ):
             require_module_access(self.workspace, SERVICE_CATALOG)
+
+    def test_operator_grant_enables_only_the_selected_workspace(self):
+        with self.assertRaises(EntitlementRequired):
+            require_module_access(self.workspace, APPOINTMENT_BOOKING)
+        WorkspaceEntitlement.objects.create(
+            workspace_id=self.workspace, module_code=APPOINTMENT_BOOKING, is_enabled=False
+        )
+        for _attempt in range(2):
+            call_command("grant_appointment_booking", self.workspace, stdout=StringIO())
+            require_module_access(self.workspace, APPOINTMENT_BOOKING)
+        with self.assertRaises(CommandError):
+            call_command("grant_appointment_booking", str(uuid4()), stdout=StringIO())
 
     def test_capacity(self):
         count = Mock(return_value=2)
