@@ -1,11 +1,12 @@
-from unittest.mock import MagicMock
-
 import pytest
 
+from apps.identity.application.ports import DependencyUnavailable
+from apps.identity.application.sessions import current_account_id, locked_account_id
 from apps.workspaces.application.plan_access import PlanAccessService, PlanAccessValidation
-from apps.workspaces.application.ports import SettingsNotFound, StaleSettings
+from apps.workspaces.application.ports import SettingsNotFound, StaleSettings, Unavailable
 from apps.workspaces.domain.entitlements import (
     APPOINTMENT_BOOKING,
+    CRM,
     PROFESSIONAL_PROFILE,
     SERVICE_CATALOG,
 )
@@ -18,6 +19,7 @@ from apps.workspaces.domain.plan_access import (
     evaluate_usage_status,
 )
 from apps.workspaces.models import Membership, Workspace, WorkspaceEntitlement
+from apps.workspaces.tests.helpers import make_account
 
 
 class TestPlanAccessDomain:
@@ -53,6 +55,8 @@ class TestPlanAccessDomain:
         disabled = build_module_access_item(APPOINTMENT_BOOKING, is_enabled=False, unit_limit=None)
         assert disabled["usage_status"] == "disabled"
         assert disabled["upgrade_needed"] is True
+        crm = build_module_access_item(CRM, is_enabled=True, unit_limit=None)
+        assert crm["usage_status"] == "unlimited"
 
     def test_build_plan_access_snapshot_deterministic_order(self):
         items = [
@@ -101,42 +105,39 @@ class TestPlanAccessService:
         )
         return workspace
 
-    def test_read_scoped_and_reports_service_usage(self, django_user_model):
-        from apps.identity.models import PlatformAccount
-
-        owner = PlatformAccount.objects.create(email="owner-p502@example.com")
-        other = PlatformAccount.objects.create(email="other-p502@example.com")
+    def test_read_scoped_and_reports_service_usage(self):
+        owner, token, _ = make_account()
+        _, other_token, _ = make_account()
         workspace = self._create_workspace(owner)
 
-        resolver = MagicMock()
-        resolver.resolve_active_account_id.return_value = owner.pk
-        service = PlanAccessService(resolver, count_services=lambda wid: 4)
+        service = PlanAccessService(
+            current_account_id, locked_account_id, count_services=lambda wid: 4
+        )
 
-        snapshot = service.read("tok", workspace.pk)
+        snapshot = service.read(token, workspace.pk)
         by_code = {m["module_code"]: m for m in snapshot.body["modules"]}
+        assert by_code[CRM]["is_enabled"] is False
+        assert by_code[CRM]["unit_limit"] is None
         assert by_code[SERVICE_CATALOG]["current_usage"] == 4
         assert by_code[SERVICE_CATALOG]["remaining_units"] == 1
         assert by_code[SERVICE_CATALOG]["usage_status"] == "near_limit"
 
         # Tenant isolation: another account cannot read
-        resolver.resolve_active_account_id.return_value = other.pk
         with pytest.raises(SettingsNotFound):
-            service.read("tok", workspace.pk)
+            service.read(other_token, workspace.pk)
 
-    def test_update_module_enabled_checks_etag_and_validates(self, django_user_model):
-        from apps.identity.models import PlatformAccount
-
-        owner = PlatformAccount.objects.create(email="owner2-p502@example.com")
+    def test_update_module_enabled_checks_etag_and_validates(self):
+        owner, token, _ = make_account()
         workspace = self._create_workspace(owner)
 
-        resolver = MagicMock()
-        resolver.resolve_active_account_id.return_value = owner.pk
-        service = PlanAccessService(resolver, count_services=lambda wid: 0)
+        service = PlanAccessService(
+            current_account_id, locked_account_id, count_services=lambda wid: 0
+        )
 
-        current = service.read("tok", workspace.pk)
+        current = service.read(token, workspace.pk)
         with pytest.raises(StaleSettings):
             service.update_module_enabled(
-                "tok",
+                token,
                 workspace.pk,
                 module_code=APPOINTMENT_BOOKING,
                 is_enabled=True,
@@ -146,7 +147,7 @@ class TestPlanAccessService:
 
         with pytest.raises(PlanAccessValidation):
             service.update_module_enabled(
-                "tok",
+                token,
                 workspace.pk,
                 module_code="unknown_module",
                 is_enabled=True,
@@ -155,7 +156,7 @@ class TestPlanAccessService:
             )
 
         updated = service.update_module_enabled(
-            "tok",
+            token,
             workspace.pk,
             module_code=APPOINTMENT_BOOKING,
             is_enabled=True,
@@ -164,3 +165,23 @@ class TestPlanAccessService:
         )
         by_code = {m["module_code"]: m for m in updated.body["modules"]}
         assert by_code[APPOINTMENT_BOOKING]["is_enabled"] is True
+
+    def test_session_dependency_outage_maps_to_workspace_unavailable(self):
+        owner, token, _ = make_account()
+        workspace = self._create_workspace(owner)
+
+        def unavailable(_token):
+            raise DependencyUnavailable
+
+        service = PlanAccessService(unavailable, unavailable)
+        with pytest.raises(Unavailable):
+            service.read(token, workspace.pk)
+        with pytest.raises(Unavailable):
+            service.update_module_enabled(
+                token,
+                workspace.pk,
+                module_code=APPOINTMENT_BOOKING,
+                is_enabled=True,
+                expected_etag='"v1"',
+                request_id=None,
+            )

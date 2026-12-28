@@ -5,10 +5,8 @@ from django.http import JsonResponse
 from django.middleware.csrf import CsrfViewMiddleware
 from django.views.decorators.csrf import csrf_exempt
 
-from apps.catalog.application.services import _count_active_services
 from apps.identity.api.transport import source_address
 from apps.identity.application.ports import AuthenticationRequired
-from apps.identity.bootstrap import session_service
 from apps.integrations.api.credentials import BEARER, secure_transport
 from apps.integrations.application.credential_types import (
     CredentialAuthenticationRequired,
@@ -17,16 +15,13 @@ from apps.integrations.application.credential_types import (
 )
 from apps.integrations.bootstrap import credential_authentication
 from apps.workspaces.api.transport import settings_guard, settings_scope, workspace_problem
-from apps.workspaces.application.plan_access import PlanAccessService, PlanAccessValidation
+from apps.workspaces.application.plan_access import PlanAccessValidation
 from apps.workspaces.application.ports import SettingsNotFound, StaleSettings, Unavailable
+from apps.workspaces.bootstrap import plan_access_service
 from modora.api.transport import problem_response
 
 READ_SCOPE = "workspace_settings:read"
 MAX_BODY_BYTES = 2048
-
-
-def _plan_access_service() -> PlanAccessService:
-    return PlanAccessService(session_service(), count_services=_count_active_services)
 
 
 def _no_store(response):
@@ -82,7 +77,7 @@ def _handle_bearer(request):
         return _no_store(workspace_problem(request, "permission_denied"))
 
     try:
-        snapshot = _plan_access_service().read_by_credential(credential.workspace_id)
+        snapshot = plan_access_service().read_by_credential(credential.workspace_id)
         response = JsonResponse(snapshot.body)
         response["ETag"] = snapshot.etag
         return _no_store(response)
@@ -166,7 +161,7 @@ def workspace_plan_access_endpoint(request):
     if rejected is not None:
         return rejected
 
-    service = _plan_access_service()
+    service = plan_access_service()
     token = request.COOKIES.get("modora_session")
 
     try:

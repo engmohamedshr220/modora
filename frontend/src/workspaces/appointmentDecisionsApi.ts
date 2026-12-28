@@ -10,6 +10,7 @@ export type AppointmentItem = {
   provider_id: string;
   location_id: string;
   customer_id: string | null;
+  resource_ids?: string[];
   starts_at: string;
   ends_at: string;
   time_zone: string;
@@ -65,11 +66,17 @@ function isAppointmentItem(value: unknown): value is AppointmentItem {
 export async function listAppointments(
   locale: Locale,
   workspaceId: string,
-  options: { status?: string; cursor?: string | null; limit?: number } = {},
+  options: {
+    status?: string;
+    resourceId?: string;
+    cursor?: string | null;
+    limit?: number;
+  } = {},
   signal: AbortSignal,
 ): Promise<AppointmentPage> {
   const params = new URLSearchParams();
   if (options.status) params.set("status", options.status);
+  if (options.resourceId) params.set("resource_id", options.resourceId);
   if (options.cursor) params.set("cursor", options.cursor);
   if (options.limit) params.set("limit", String(options.limit));
   const query = params.toString();
@@ -138,6 +145,7 @@ export async function rescheduleAppointment(
   startsAt: string,
   idempotencyKey?: string,
   signal?: AbortSignal,
+  resourceIds?: string[],
 ): Promise<AppointmentItem> {
   const csrf = await csrfToken(locale);
   const headers: Record<string, string> = {
@@ -145,6 +153,12 @@ export async function rescheduleAppointment(
     "X-CSRFToken": csrf,
   };
   if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
+  const payload: { starts_at: string; resource_ids?: string[] } = {
+    starts_at: startsAt,
+    ...(resourceIds !== undefined
+      ? { resource_ids: [...resourceIds].sort() }
+      : {}),
+  };
   const { data } = await requestCatalog(
     `/v1/appointments/${encodeURIComponent(appointmentId)}/reschedule`,
     locale,
@@ -153,7 +167,7 @@ export async function rescheduleAppointment(
     {
       method: "POST",
       headers,
-      body: JSON.stringify({ starts_at: startsAt }),
+      body: JSON.stringify(payload),
     },
   );
   if (!isAppointmentItem(data) || data.id !== appointmentId) {

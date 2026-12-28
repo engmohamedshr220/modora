@@ -51,6 +51,15 @@ async function mockSchedule(page: Page, entitled = true) {
       case "/v1/webhook_endpoints":
       case "/v1/webhook_deliveries":
       case "/v1/appointments":
+      case "/v1/workspaces/accessible":
+      case "/v1/branches":
+      case "/v1/departments":
+      case "/v1/resources":
+      case "/v1/occurrences":
+      case "/v1/capacity_bookings":
+      case "/v1/memberships":
+      case "/v1/staff_invitations":
+      case "/v1/schedule_coordination":
         return route.fulfill({
           json: { results: [], next: null, previous: null },
         });

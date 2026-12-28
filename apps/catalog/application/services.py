@@ -51,6 +51,10 @@ from modora.api.pagination import SignedCursorCodec
 _CURSOR_CODEC = SignedCursorCodec("catalog.services.cursor")
 
 
+def active_service_exists(workspace_id, service_id) -> bool:
+    return Service.objects.filter(workspace_id=workspace_id, pk=service_id, is_active=True).exists()
+
+
 def _iso_utc(dt):
     return dt.astimezone(UTC).isoformat().replace("+00:00", "Z")
 

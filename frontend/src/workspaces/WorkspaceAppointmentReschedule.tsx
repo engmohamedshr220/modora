@@ -19,7 +19,9 @@ type Copy = {
   empty: string;
   submit: string;
   saving: string;
+  attachedResources: string;
   conflict: string;
+  resourceConflict: string;
   unavailable: string;
 };
 
@@ -33,7 +35,10 @@ const copyByLocale: Record<Locale, Copy> = {
     empty: "No available times for this date.",
     submit: "Save new time",
     saving: "Rescheduling…",
+    attachedResources: "Attached resources move with this appointment",
     conflict: "That time is unavailable. Your original time was kept.",
+    resourceConflict:
+      "That time or attached resource is unavailable. Your original time was kept.",
     unavailable: "Could not reschedule right now. Please try again.",
   },
   ar: {
@@ -45,7 +50,10 @@ const copyByLocale: Record<Locale, Copy> = {
     empty: "لا توجد أوقات متاحة في هذا التاريخ.",
     submit: "حفظ الوقت الجديد",
     saving: "جارٍ إعادة الجدولة…",
+    attachedResources: "ستنتقل الموارد المرتبطة مع هذا الموعد",
     conflict: "هذا الوقت غير متاح. تم الاحتفاظ بالوقت الأصلي.",
+    resourceConflict:
+      "هذا الوقت أو المورد المرتبط غير متاح. تم الاحتفاظ بالوقت الأصلي.",
     unavailable: "تعذرت إعادة الجدولة الآن. حاول مرة أخرى.",
   },
 };
@@ -95,6 +103,7 @@ export function WorkspaceAppointmentReschedule({
           time_zone: item.time_zone,
         },
         date,
+        item.resource_ids ?? [],
       );
       setSlots(result.slots);
     } catch (caught: unknown) {
@@ -173,6 +182,11 @@ export function WorkspaceAppointmentReschedule({
       className="schedule-panel"
       data-testid={`appointment-reschedule-panel-${item.id}`}
     >
+      {item.resource_ids && item.resource_ids.length > 0 && (
+        <p className="location-badge">
+          {copy.attachedResources} ({item.resource_ids.length})
+        </p>
+      )}
       <label>
         {copy.date}
         <input
@@ -235,7 +249,15 @@ export function WorkspaceAppointmentReschedule({
         ) : (
           <p role="status">{copy.empty}</p>
         ))}
-      {error && <p role="alert">{copy[error]}</p>}
+      {error && (
+        <p role="alert">
+          {error === "conflict" &&
+          item.resource_ids &&
+          item.resource_ids.length > 0
+            ? copy.resourceConflict
+            : copy[error]}
+        </p>
+      )}
       {selectedStart && (
         <button
           type="button"

@@ -66,8 +66,10 @@ class CustomerPolicyTests(unittest.TestCase):
         self.assertEqual(errors, [("body", "invalid")])
 
     def test_shared_registries(self):
-        self.assertEqual(roles_granting(READ_CUSTOMERS), frozenset({"owner"}))
-        self.assertEqual(roles_granting(WRITE_CUSTOMERS), frozenset({"owner"}))
+        self.assertEqual(
+            roles_granting(READ_CUSTOMERS), frozenset({"owner", "receptionist", "provider"})
+        )
+        self.assertEqual(roles_granting(WRITE_CUSTOMERS), frozenset({"owner", "receptionist"}))
         self.assertEqual(scope_mask([CUSTOMERS_READ]), 16)
         self.assertEqual(scope_mask([CUSTOMERS_WRITE]), 32)
         self.assertEqual(

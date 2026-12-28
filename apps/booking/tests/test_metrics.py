@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
-from django.test import RequestFactory, SimpleTestCase, override_settings
+from django.test import Client, RequestFactory, SimpleTestCase, TestCase, override_settings
 
 from apps.booking.api.metrics_views import workspace_metrics_endpoint
 from apps.booking.application.authority import BookingNotFound
@@ -13,6 +13,10 @@ from apps.booking.domain.metrics import (
     build_onboarding_metrics_summary,
     compute_duration_seconds,
 )
+from apps.catalog.tests.test_schedules import BROWSER
+from apps.integrations.tests.helpers import CredentialFixture
+from apps.workspaces.models import Membership
+from apps.workspaces.tests.helpers import make_account
 
 
 def _collect_keys(obj):
@@ -141,3 +145,33 @@ class MetricsApiTests(SimpleTestCase):
 
         self.assertEqual(response.status_code, 404)
         self.assertEqual(response["Content-Type"], "application/problem+json")
+
+
+@BROWSER
+class MetricsAuthorizationTests(CredentialFixture, TestCase):
+    path = "/v1/workspace_metrics"
+
+    def test_session_requires_owner(self):
+        owner_response = self.manage("get", self.path)
+        self.assertEqual(owner_response.status_code, 200, owner_response.content)
+        self.assertEqual(owner_response.json()["workspace_id"], str(self.workspace))
+
+        receptionist, token, _ = make_account()
+        Membership.objects.create(
+            workspace_id=self.workspace, user=receptionist, role="receptionist", status="active"
+        )
+        self.client.cookies["modora_session"] = token
+        self.assertEqual(self.manage("get", self.path).status_code, 404)
+
+    def test_bearer_requires_dedicated_scope(self):
+        client = Client(HTTP_HOST="localhost")
+        for scope, expected in (("appointments:read", 403), ("workspace_metrics:read", 200)):
+            with self.subTest(scope=scope):
+                issued = self.issue(scopes=[scope], key=scope)
+                self.assertEqual(issued.status_code, 201, issued.content)
+                response = client.get(
+                    self.path, HTTP_AUTHORIZATION=f"Bearer {issued.json()['secret']}", secure=True
+                )
+                self.assertEqual(response.status_code, expected, response.content)
+                if expected == 200:
+                    self.assertEqual(response.json()["workspace_id"], str(self.workspace))

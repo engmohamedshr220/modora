@@ -16,6 +16,7 @@ from apps.booking.models import Appointment, AppointmentNotification
 from apps.catalog.application.ports import ProviderValidation
 from apps.catalog.application.providers import _paginate_queryset
 from apps.workspaces.application.entitlements import require_module_access
+from apps.workspaces.application.permissions import scope_allows_target
 from apps.workspaces.domain.entitlements import APPOINTMENT_BOOKING
 from apps.workspaces.domain.permissions import READ_APPOINTMENTS
 from modora.api.pagination import SignedCursorCodec
@@ -259,9 +260,18 @@ class NotificationHistoryService:
 
     @map_booking_dependencies()
     def list_for_appointment(self, actor, workspace_id, appointment_id, *, limit=25, cursor=None):
-        self.authority.authorize(actor, workspace_id, READ_APPOINTMENTS)
+        _, _, auth_scope = self.authority.authorize_scoped(actor, workspace_id, READ_APPOINTMENTS)
         require_module_access(workspace_id, APPOINTMENT_BOOKING)
-        if not Appointment.objects.filter(workspace_id=workspace_id, pk=appointment_id).exists():
+        appointment = (
+            Appointment.objects.select_related("location")
+            .filter(workspace_id=workspace_id, pk=appointment_id)
+            .first()
+        )
+        if appointment is None or not scope_allows_target(
+            auth_scope,
+            branch_id=appointment.location.branch_id,
+            department_id=appointment.location.department_id,
+        ):
             raise BookingNotFound
         queryset = AppointmentNotification.objects.filter(
             workspace_id=workspace_id, appointment_id=appointment_id

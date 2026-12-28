@@ -210,3 +210,13 @@ class SettingsService:
             raise
         except (OperationalError, InterfaceError) as error:
             raise database_failure(error) from error
+
+
+def workspace_time_zone(workspace_id):
+    """Read the current workspace timezone through the Workspaces boundary."""
+    return Workspace.objects.values_list("time_zone", flat=True).get(pk=workspace_id)
+
+
+def workspace_currency(workspace_id) -> str:
+    """Read the current workspace currency code through the Workspaces boundary."""
+    return Workspace.objects.values_list("currency", flat=True).get(pk=workspace_id)

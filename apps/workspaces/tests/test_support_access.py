@@ -130,7 +130,7 @@ class SupportAccessDomainTests(SimpleTestCase):
             decode_audit_cursor("not-a-valid-cursor")
 
     def test_build_support_summary_drops_non_allowlisted_pii(self):
-        ws_id = str(uuid4())
+        ws_id = "6be83ce0-7b9d-4250-9793-a530243b287b"
         summary = build_support_summary(
             "workspace_settings",
             {
@@ -145,6 +145,10 @@ class SupportAccessDomainTests(SimpleTestCase):
         self.assertEqual(summary["workspace_id"], ws_id)
         self.assertNotIn("owner_email", summary)
         self.assertNotIn("api_secret", summary)
+        self.assertEqual(
+            build_support_summary("workspace_settings", {"workspace_id": "owner@example.test"}),
+            {"workspace_id": REDACTED},
+        )
 
 
 class SupportAccessServiceTests(TestCase):

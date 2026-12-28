@@ -8,12 +8,18 @@ from django.utils import timezone
 from apps.catalog.application.ports import RateLimited, Unavailable
 from apps.catalog.domain.profile import parse_etag
 from apps.catalog.domain.schedules import normalize_weekly_hours
-from apps.catalog.models import ProviderAssignment, ProviderSchedule
+from apps.catalog.models import Location, ProviderAssignment, ProviderSchedule
 from apps.identity.application.ports import DependencyUnavailable
 from apps.integrations.application.credential_auth import require_active_credential
 from apps.integrations.application.events import record_event
 from apps.workspaces.application.entitlements import require_module_access
-from apps.workspaces.application.permissions import lock_workspace, owner_membership_for
+from apps.workspaces.application.permissions import (
+    WORKSPACE_WIDE_SCOPE,
+    lock_workspace,
+    owner_membership_for,
+    resolve_membership_scope,
+    scope_allows_target,
+)
 from apps.workspaces.application.ports import Unavailable as WorkspaceUnavailable
 from apps.workspaces.domain.entitlements import APPOINTMENT_BOOKING
 from apps.workspaces.domain.permissions import READ_SCHEDULES, WRITE_SCHEDULES
@@ -138,8 +144,32 @@ class ScheduleService:
         return "member", member
 
     def require_read(self, actor, workspace_id):
-        self._authorize(actor, workspace_id, write=False)
+        if isinstance(actor, CredentialActor):
+            require_active_credential(actor.credential_id, workspace_id, "catalog:read", lock=False)
+            require_module_access(workspace_id, APPOINTMENT_BOOKING)
+            return WORKSPACE_WIDE_SCOPE
+        account = self.current_account_id(actor.token)
+        scope = resolve_membership_scope(account, workspace_id, READ_SCHEDULES)
+        if scope is None:
+            raise ScheduleNotFound
+        decision = self.admission.admit("read", account, workspace_id, actor.source)
+        if not decision.allowed:
+            raise RateLimited(decision.retry_after)
         require_module_access(workspace_id, APPOINTMENT_BOOKING)
+        return scope
+
+    def ensure_location_in_scope(self, scope, workspace_id, location_id):
+        if scope.is_workspace_wide:
+            return
+        loc = (
+            Location.objects.filter(workspace_id=workspace_id, pk=location_id)
+            .values("branch_id", "department_id")
+            .first()
+        )
+        if loc is None or not scope_allows_target(
+            scope, branch_id=loc["branch_id"], department_id=loc["department_id"]
+        ):
+            raise ScheduleNotFound
 
     @contextmanager
     def locked_write(self, actor, workspace_id):
@@ -152,7 +182,8 @@ class ScheduleService:
 
     @map_schedule_dependencies()
     def read(self, actor, workspace_id, provider_id, location_id, *, breaks=False):
-        self.require_read(actor, workspace_id)
+        scope = self.require_read(actor, workspace_id)
+        self.ensure_location_in_scope(scope, workspace_id, location_id)
         return read_weekly_schedule(workspace_id, provider_id, location_id, breaks=breaks)
 
     @map_schedule_dependencies()

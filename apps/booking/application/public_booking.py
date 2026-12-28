@@ -23,6 +23,7 @@ from apps.booking.domain.public_booking import (
 from apps.booking.models import Appointment
 from apps.catalog.application.appointment_offerings import get_appointment_offering
 from apps.catalog.application.ports import RateLimited
+from apps.catalog.application.providers import shared_provider_context
 from apps.catalog.application.publishing import published_profile_workspace_id
 from apps.customers.application.appointment_customers import (
     allows_guest_appointments,
@@ -109,7 +110,11 @@ class _BookingContact:
     guest_digest: str | None = field(default=None, repr=False)
 
 
-def _reserve(workspace_id, offering, starts_at, policy, contact, request_id):
+def _reserve(workspace_id, offering, starts_at, policy, contact, request_id, *, locks=None):
+    if locks is not None:
+        linked_account_id, _ = shared_provider_context(workspace_id, offering.provider_id)
+        if linked_account_id is not None:
+            locks.lock_shared_provider(linked_account_id)
     now = timezone.now()
     slot = reservation_slot(workspace_id, offering, starts_at, now)
     status, deadline = public_initial_state(policy, now, slot.start)
@@ -242,5 +247,13 @@ class PublicBookingService:
                 scope,
                 key,
                 payload,
-                lambda: _reserve(workspace_id, offering, starts_at, policy, contact, request_id),
+                lambda: _reserve(
+                    workspace_id,
+                    offering,
+                    starts_at,
+                    policy,
+                    contact,
+                    request_id,
+                    locks=self.locks,
+                ),
             )

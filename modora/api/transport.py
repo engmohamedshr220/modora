@@ -29,6 +29,7 @@ def problem_response(
     retry=None,
     allow=None,
     headers=None,
+    extensions=None,
 ):
     detail = arabic if locale_for(request) == "ar" else english
     request_id = getattr(request, "modora_request_id", None) or resolve_request_id(request)
@@ -41,6 +42,8 @@ def problem_response(
         "request_id": request_id,
         "errors": list(errors),
     }
+    if extensions:
+        body.update(extensions)
     response = JsonResponse(body, status=status, content_type="application/problem+json")
     if retry is not None:
         response["Retry-After"] = str(retry)

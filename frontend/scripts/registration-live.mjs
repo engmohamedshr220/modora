@@ -5,9 +5,18 @@ import { chromium } from "playwright";
 const origin = process.env.MODORA_LIVE_ORIGIN;
 const mailbox = process.env.MODORA_LIVE_MAIL;
 const compose = JSON.parse(process.env.MODORA_LIVE_COMPOSE || "null");
+function isLoopbackOrigin(value) {
+  const match = /^http:\/\/127\.0\.0\.1:(\d{1,5})$/.exec(value ?? "");
+  return (
+    match !== null &&
+    match[0] === value &&
+    Number(match[1]) > 0 &&
+    Number(match[1]) <= 65535
+  );
+}
 if (
-  !origin?.startsWith("http://127.0.0.1:") ||
-  !mailbox?.startsWith("http://127.0.0.1:") ||
+  !isLoopbackOrigin(origin) ||
+  !isLoopbackOrigin(mailbox) ||
   !Array.isArray(compose) ||
   !compose.some((arg) => /^modora-reg-[a-f0-9]+$/.test(arg))
 ) {
@@ -95,7 +104,7 @@ async function complete(page, code, locale, pass = password) {
 let stage = "start";
 const verifiedEmails = [];
 const browser = await chromium.launch();
-try {
+async function registrationWalkthrough() {
   const timings = [];
   for (const locale of ["en", "ar"]) {
     for (const width of [320, 1280]) {
@@ -250,8 +259,37 @@ try {
       timings.join("; ") +
       "; correction and outage recovery passed.",
   );
-} catch {
-  console.log("Live walkthrough failed at " + stage + ".");
+}
+
+try {
+  if (process.env.MODORA_LIVE_SOLO_APPOINTMENT === "1") {
+    stage = "solo owner registration";
+    const page = await open(browser, "en", 1280);
+    const email = address();
+    await issue(page, email, "en");
+    await complete(page, codeFrom(await messageFor(email)), "en");
+    await page.getByRole("heading", { name: "Account verified" }).waitFor();
+    await page.close();
+    stage = "solo appointment walkthrough";
+    const { soloAppointmentWalkthrough } =
+      await import("./solo-appointment-live.mjs");
+    await soloAppointmentWalkthrough(
+      browser,
+      origin,
+      email,
+      password,
+      compose,
+      command,
+    );
+  } else {
+    await registrationWalkthrough();
+  }
+} catch (error) {
+  const detail =
+    stage === "solo appointment walkthrough" && error.code === "SOLO_CHECK"
+      ? ` ${error.message}`
+      : "";
+  console.log("Live walkthrough failed at " + stage + "." + detail);
   process.exitCode = 1;
 } finally {
   await browser.close();

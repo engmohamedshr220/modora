@@ -66,7 +66,9 @@ class ProviderPolicyTests(unittest.TestCase):
         self.assertEqual(errors, [("provider_id", "invalid"), ("service_id", "invalid")])
 
     def test_shared_registries(self):
-        self.assertEqual(roles_granting(READ_PROVIDERS), frozenset({"owner"}))
+        self.assertEqual(
+            roles_granting(READ_PROVIDERS), frozenset({"owner", "receptionist", "provider"})
+        )
         self.assertEqual(roles_granting(WRITE_PROVIDERS), frozenset({"owner"}))
         for ev in (
             "provider.created",

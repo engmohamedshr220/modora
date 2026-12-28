@@ -90,8 +90,12 @@ run_step openapi-contract-tests compose run --rm --no-deps verify python -m pyte
 run_step model-drift compose run --rm --no-deps verify python manage.py makemigrations --check --dry-run --settings=tests.integration_settings
 run_step migrate compose run --rm --no-deps verify python manage.py migrate --noinput
 run_step migration-check compose run --rm --no-deps verify python manage.py migrate --check
-run_step database-tests compose run --rm --no-deps verify python manage.py test tests.test_database_baseline tests.test_migration_upgrade apps.identity.tests apps.workspaces.tests apps.integrations.tests apps.catalog.tests apps.customers.tests apps.booking.tests --settings=tests.integration_settings --noinput
-run_step runtime compose up -d --wait --wait-timeout 180 web worker
+run_step phase-exit-discovery compose run --rm --no-deps verify env DJANGO_SETTINGS_MODULE=tests.integration_settings python -c \
+  'import django, unittest; django.setup(); loader = unittest.TestLoader(); names = ("apps.orders.tests.test_p11_exit_check.P11ExitCheckTests", "apps.legal.tests.test_p12_exit_check.LegalP12ExitCheckTests"); suites = [loader.loadTestsFromName(name) for name in names]; assert all(suite.countTestCases() > 0 for suite in suites) and not loader.errors, loader.errors'
+run_step database-tests compose run --rm --no-deps verify python manage.py test tests.test_database_baseline tests.test_migration_upgrade apps.identity.tests apps.workspaces.tests apps.integrations.tests apps.catalog.tests apps.customers.tests apps.booking.tests apps.crm.tests apps.billing.tests apps.payments.tests apps.orders.tests apps.legal.tests --settings=tests.integration_settings --noinput
+run_step phase-policy-tests compose run --rm --no-deps verify python -m pytest -p no:cacheprovider apps/booking/tests/test_free_busy_policy.py apps/booking/tests/test_org_coordination_policy.py apps/catalog/tests/test_department_provider_policy.py apps/crm/tests/test_follow_up_time.py apps/payments/tests/test_domain_gateway.py
+run_step plan-access-tests compose run --rm --no-deps verify python -m pytest -p no:cacheprovider apps/workspaces/tests/test_plan_access.py --ds=tests.integration_settings
+run_step runtime compose up -d --wait --wait-timeout 180 web beat
 run_step health compose exec -T web python -c \
   "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5).close()"
 run_step worker compose exec -T web python -m modora.runtime_smoke

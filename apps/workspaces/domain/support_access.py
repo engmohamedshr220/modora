@@ -9,7 +9,36 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from apps.workspaces.domain.audit import WORKSPACE_CREATED, WORKSPACE_SETTINGS_UPDATED
+from apps.workspaces.domain.audit import (
+    BRANCH_ARCHIVED,
+    BRANCH_CREATED,
+    BRANCH_UPDATED,
+    CAPACITY_BOOKING_CANCELLED,
+    CAPACITY_BOOKING_CONFIRMED,
+    CAPACITY_BOOKING_EXPIRED,
+    CAPACITY_BOOKING_HELD,
+    DEPARTMENT_ARCHIVED,
+    DEPARTMENT_CREATED,
+    DEPARTMENT_UPDATED,
+    MEMBERSHIP_ACCEPTED,
+    MEMBERSHIP_INVITATION_REVOKED,
+    MEMBERSHIP_INVITED,
+    MEMBERSHIP_REVOKED,
+    MEMBERSHIP_SCOPE_UPDATED,
+    OCCURRENCE_CANCELLED,
+    OCCURRENCE_CAPACITY_CHANGED,
+    OCCURRENCE_CLOSED,
+    OCCURRENCE_CREATED,
+    OCCURRENCE_REOPENED,
+    OCCURRENCE_UPDATED,
+    RESOURCE_ACTIVATED,
+    RESOURCE_ARCHIVED,
+    RESOURCE_CREATED,
+    RESOURCE_DEACTIVATED,
+    RESOURCE_UPDATED,
+    WORKSPACE_CREATED,
+    WORKSPACE_SETTINGS_UPDATED,
+)
 
 SUPPORT_ACCESS_INSPECTED = "workspace.support_inspected"
 
@@ -18,6 +47,32 @@ ALLOWED_AUDIT_ACTIONS = frozenset(
         WORKSPACE_CREATED,
         WORKSPACE_SETTINGS_UPDATED,
         SUPPORT_ACCESS_INSPECTED,
+        MEMBERSHIP_INVITED,
+        MEMBERSHIP_INVITATION_REVOKED,
+        MEMBERSHIP_ACCEPTED,
+        MEMBERSHIP_REVOKED,
+        MEMBERSHIP_SCOPE_UPDATED,
+        BRANCH_CREATED,
+        BRANCH_UPDATED,
+        BRANCH_ARCHIVED,
+        DEPARTMENT_CREATED,
+        DEPARTMENT_UPDATED,
+        DEPARTMENT_ARCHIVED,
+        RESOURCE_CREATED,
+        RESOURCE_UPDATED,
+        RESOURCE_ACTIVATED,
+        RESOURCE_DEACTIVATED,
+        RESOURCE_ARCHIVED,
+        OCCURRENCE_CREATED,
+        OCCURRENCE_UPDATED,
+        OCCURRENCE_CAPACITY_CHANGED,
+        OCCURRENCE_CLOSED,
+        OCCURRENCE_REOPENED,
+        OCCURRENCE_CANCELLED,
+        CAPACITY_BOOKING_HELD,
+        CAPACITY_BOOKING_CONFIRMED,
+        CAPACITY_BOOKING_CANCELLED,
+        CAPACITY_BOOKING_EXPIRED,
     }
 )
 
@@ -210,8 +265,14 @@ def redact_audit_entry(
 def build_support_summary(scope: str, payload: dict[str, Any]) -> dict[str, Any]:
     """Return strictly allow-listed, non-PII summary fields for the given scope."""
     if scope == "workspace_settings":
-        allowed = ("workspace_id", "default_locale", "currency", "time_zone", "updated_at")
-        return {k: redact_value(payload[k]) for k in allowed if k in payload}
+        allowed = ("default_locale", "currency", "time_zone", "updated_at")
+        summary = {k: redact_value(payload[k]) for k in allowed if k in payload}
+        if "workspace_id" in payload:
+            try:
+                summary["workspace_id"] = str(UUID(str(payload["workspace_id"])))
+            except ValueError:
+                summary["workspace_id"] = REDACTED
+        return summary
     if scope == "entitlements":
         modules = payload.get("modules", [])
         safe_modules = [

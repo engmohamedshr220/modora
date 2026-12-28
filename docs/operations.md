@@ -28,18 +28,22 @@ PGHOST=db.internal PGPORT=5432 PGDATABASE=modora PGUSER=backup_user \
   bash scripts/ops/backup_postgres.sh
 ```
 
-Generates the encrypted dump and a `.sha256` checksum file.
+Generates the encrypted dump and a `.sha256` checksum file. Backups stage data in a private temporary directory that is removed when the command exits.
 
 ## Disposable Restore Drill
 
 ```bash
-BACKUP_FILE=/var/backups/modora/modora_modora_YYYYMMDDTHHMMSSZ.dump \
+BACKUP_FILE=/var/backups/modora/modora_modora_YYYYMMDDTHHMMSSZ.dump.gpg \
   TARGET_PGHOST=localhost TARGET_PGPORT=5432 \
   TARGET_PGDATABASE=modora_restore_drill TARGET_PGUSER=postgres \
   bash scripts/ops/restore_postgres.sh
 ```
 
-Refuses production-named databases unless `ALLOW_PRODUCTION_RESTORE=1` is set.
+Use the GPG key that can decrypt the archive. For an OpenSSL `.dump.enc` backup,
+set `OPENSSL_PASSPHRASE_FILE` to the same passphrase file used for backup. Plain
+`.dump` archives also work. The script verifies the selected archive against the checksum before decrypting
+and applies the restore in a single transaction. It refuses production-named
+databases unless `ALLOW_PRODUCTION_RESTORE=1` is set.
 
 ## Release Rollback
 

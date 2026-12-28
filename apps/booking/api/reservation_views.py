@@ -7,6 +7,7 @@ from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 
 from apps.booking.application.authority import BookingCredential, BookingNotFound, BookingSession
+from apps.booking.application.availability import validate_resource_id_list
 from apps.booking.application.calendar import InvalidCalendarCursor, InvalidCalendarQuery
 from apps.booking.application.decisions import (
     InvalidAppointmentCursor,
@@ -52,7 +53,8 @@ from modora.api.pagination import page_envelope
 from modora.api.transport import problem_response
 
 _ID_FIELDS = ("service_id", "provider_id", "location_id", "customer_id")
-_LIST_FILTER_FIELDS = frozenset({*_ID_FIELDS, "status", "starts_from", "starts_to"})
+_LIST_ID_FIELDS = (*_ID_FIELDS, "resource_id")
+_LIST_FILTER_FIELDS = frozenset({*_LIST_ID_FIELDS, "status", "starts_from", "starts_to"})
 _LIST_QUERY_FIELDS = _LIST_FILTER_FIELDS | {"limit", "cursor"}
 _TIMESTAMP = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.(?P<fraction>[0-9]+))?"
@@ -62,7 +64,10 @@ _TIMESTAMP = re.compile(
 
 
 def _parse_reservation_body(data):
-    if not isinstance(data, dict) or data.keys() != {*_ID_FIELDS, "starts_at"}:
+    required = {*_ID_FIELDS, "starts_at"}
+    if not isinstance(data, dict) or not required.issubset(data.keys()):
+        raise ValueError("body")
+    if data.keys() - (required | {"resource_ids"}):
         raise ValueError("body")
     identifiers = {}
     for field in _ID_FIELDS:
@@ -84,7 +89,8 @@ def _parse_reservation_body(data):
         starts_at = datetime.fromisoformat(stamp)
     except ValueError as error:
         raise ValueError("starts_at") from error
-    return ReservationCommand(**identifiers, starts_at=starts_at)
+    resource_ids = validate_resource_id_list(data["resource_ids"]) if "resource_ids" in data else ()
+    return ReservationCommand(**identifiers, starts_at=starts_at, resource_ids=resource_ids)
 
 
 def _parse_list_query(query):
@@ -104,7 +110,7 @@ def _parse_list_query(query):
     if cursor is not None and (not cursor or len(cursor) > 1024):
         raise ValueError("cursor")
     filters = {"status": query.get("status")}
-    for field in _ID_FIELDS:
+    for field in _LIST_ID_FIELDS:
         raw = query.get(field)
         if raw is None:
             filters[field] = None
@@ -144,8 +150,8 @@ def _reservation_problem(request, code, **kwargs):
         "not_found": (404, "Appointment record not found.", "تعذّر العثور على سجل الموعد."),
         "booking_conflict": (
             409,
-            "This appointment time is no longer available.",
-            "هذا الوقت لم يعد متاحًا لحجز الموعد.",
+            "This appointment time or selected resource is no longer available.",
+            "هذا الوقت أو المورد المحدد لم يعد متاحاً لحجز الموعد.",
         ),
         "invalid_state_transition": (
             409,
@@ -402,16 +408,24 @@ def cancel_endpoint(request, appointment_id):
 
 
 def _parse_reschedule_body(data):
-    if not isinstance(data, dict) or data.keys() != {"starts_at"}:
+    if (
+        not isinstance(data, dict)
+        or "starts_at" not in data
+        or (data.keys() - {"starts_at", "resource_ids"})
+    ):
         raise ValueError("body")
     stamp = data["starts_at"]
     match = _TIMESTAMP.fullmatch(stamp) if isinstance(stamp, str) else None
     if match is None or (match.group("fraction") or "").strip("0"):
         raise ValueError("starts_at")
     try:
-        return datetime.fromisoformat(stamp)
+        starts_at = datetime.fromisoformat(stamp)
     except ValueError as error:
         raise ValueError("starts_at") from error
+    resource_ids = (
+        validate_resource_id_list(data["resource_ids"]) if "resource_ids" in data else None
+    )
+    return starts_at, resource_ids
 
 
 @csrf_exempt
@@ -429,7 +443,7 @@ def reschedule_endpoint(request, appointment_id):
     if rejected is not None:
         return rejected
     try:
-        starts_at = _parse_reschedule_body(data)
+        starts_at, resource_ids = _parse_reschedule_body(data)
     except ValueError as error:
         return _reservation_problem(request, "validation_error", fields=[(str(error), "invalid")])
     key = request.headers.get("Idempotency-Key")
@@ -441,6 +455,7 @@ def reschedule_endpoint(request, appointment_id):
             starts_at,
             request.modora_request_id,
             idempotency_key=key,
+            resource_ids=resource_ids,
         )
     except _HANDLED_ERRORS as error:
         return _map_reservation_error(request, error)

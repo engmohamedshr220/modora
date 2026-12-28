@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from uuid import UUID
 
 
 @dataclass(frozen=True)
@@ -164,4 +165,60 @@ class StaleProvider(Exception):
 
 
 class ProviderPreconditionRequired(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class ResourceSnapshot:
+    body: dict
+    etag: str
+
+
+@dataclass(frozen=True)
+class ResourcePage:
+    results: tuple[dict, ...]
+    next: str | None
+    previous: str | None
+
+
+@dataclass(frozen=True)
+class BookableResourceInfo:
+    id: UUID
+    workspace_id: UUID
+    location_id: UUID
+    resource_type: str
+    code: str
+    name: dict[str, str]
+    status: str
+    branch_id: UUID | None
+    department_id: UUID | None
+
+
+class ResourceNotFound(Exception):
+    pass
+
+
+class ResourceValidation(Exception):
+    def __init__(self, errors):
+        self.errors = list(errors)
+        super().__init__("Resource validation failed.")
+
+
+class ResourceConflict(Exception):
+    pass
+
+
+class ResourceStateConflict(Exception):
+    pass
+
+
+class StaleResource(Exception):
+    pass
+
+
+class ResourcePreconditionRequired(Exception):
+    pass
+
+
+class ResourceEntitlementRequired(Exception):
     pass

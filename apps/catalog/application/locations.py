@@ -1,4 +1,6 @@
+from dataclasses import dataclass
 from datetime import UTC, timedelta
+from uuid import UUID
 
 from django.db import DatabaseError, InterfaceError, OperationalError, transaction
 from django.db.models import Q
@@ -27,14 +29,58 @@ from apps.integrations.application.idempotency import (
     IdempotencyService,
 )
 from apps.workspaces.application.permissions import (
+    WORKSPACE_WIDE_SCOPE,
     lock_workspace,
-    memberships_granting,
     owner_membership_for,
+    resolve_membership_scope,
+    scope_allows_target,
+    scope_location_filter,
+    validate_active_org_scope,
 )
 from apps.workspaces.domain.permissions import READ_LOCATIONS, WRITE_LOCATIONS
 from modora.api.pagination import SignedCursorCodec
 
 _CURSOR_CODEC = SignedCursorCodec("catalog.locations.cursor")
+
+
+@dataclass(frozen=True)
+class LocationBookingInfo:
+    id: UUID
+    workspace_id: UUID
+    name: dict[str, str]
+    time_zone: str
+    branch_id: UUID | None
+    department_id: UUID | None
+
+
+def get_active_location_info(workspace_id, location_id) -> LocationBookingInfo | None:
+    location = Location.objects.filter(
+        workspace_id=workspace_id, pk=location_id, is_active=True
+    ).first()
+    if location is None:
+        return None
+    return LocationBookingInfo(
+        id=location.pk,
+        workspace_id=location.workspace_id,
+        name=dict(location.name or {}),
+        time_zone=location.time_zone,
+        branch_id=location.branch_id,
+        department_id=location.department_id,
+    )
+
+
+def authorized_location_ids(workspace_id, scope):
+    """Return scoped workspace location IDs, including inactive locations."""
+    return Location.objects.filter(
+        scope_location_filter(scope), workspace_id=workspace_id
+    ).values_list("id", flat=True)
+
+
+def authorized_active_location_ids(workspace_id, scope):
+    """Return a scoped subquery for currently active locations."""
+    return Location.objects.filter(
+        scope_location_filter(scope), workspace_id=workspace_id, is_active=True
+    ).values_list("id", flat=True)
 
 
 def _iso_utc(dt):
@@ -61,6 +107,8 @@ def location_body(location: Location) -> dict:
         ),
         "is_active": location.is_active,
         "is_public": location.is_public,
+        "branch_id": str(location.branch_id) if location.branch_id else None,
+        "department_id": str(location.department_id) if location.department_id else None,
         "version": location.version,
         "created_at": _iso_utc(location.created_at),
         "updated_at": _iso_utc(location.updated_at),
@@ -88,6 +136,8 @@ def _emit_location_event(location: Location, *, event_type: str, request_id, act
             "time_zone": location.time_zone,
             "is_active": location.is_active,
             "is_public": location.is_public,
+            "branch_id": str(location.branch_id) if location.branch_id else None,
+            "department_id": str(location.department_id) if location.department_id else None,
             "updated_at": timestamp,
         },
     )
@@ -106,15 +156,24 @@ def _parse_expected_version(expected_etag):
 
 
 def _list_locations_page(
-    workspace_id, *, limit: int, cursor: str | None, filters: dict
+    workspace_id,
+    *,
+    limit: int,
+    cursor: str | None,
+    filters: dict,
+    scope=WORKSPACE_WIDE_SCOPE,
 ) -> LocationPage:
-    qs = Location.objects.filter(workspace_id=workspace_id)
+    qs = Location.objects.filter(scope_location_filter(scope), workspace_id=workspace_id)
     if "kind" in filters:
         qs = qs.filter(kind=filters["kind"])
     if "is_active" in filters:
         qs = qs.filter(is_active=filters["is_active"])
     if "is_public" in filters:
         qs = qs.filter(is_public=filters["is_public"])
+    if "branch_id" in filters:
+        qs = qs.filter(branch_id=filters["branch_id"])
+    if "department_id" in filters:
+        qs = qs.filter(department_id=filters["department_id"])
 
     direction = None
     if cursor is not None:
@@ -173,6 +232,13 @@ def _list_locations_page(
 def _create_location_record(
     workspace_id, normalized: dict, request_id, *, actor_type, actor_id
 ) -> LocationSnapshot:
+    branch_id = normalized.get("branch_id")
+    department_id = normalized.get("department_id")
+    if department_id is not None and branch_id is None:
+        raise LocationValidation([("department_id", "invalid")])
+    if not validate_active_org_scope(workspace_id, branch_id, department_id):
+        field = "department_id" if department_id is not None else "branch_id"
+        raise LocationValidation([(field, "invalid")])
     now = timezone.now()
     location = Location.objects.create(
         workspace_id=workspace_id,
@@ -183,6 +249,8 @@ def _create_location_record(
         meeting_instructions=normalized.get("meeting_instructions"),
         is_active=normalized.get("is_active", True),
         is_public=normalized.get("is_public", True),
+        branch_id=branch_id,
+        department_id=department_id,
         version=1,
         created_at=now,
         updated_at=now,
@@ -217,6 +285,15 @@ def _update_location_record(
     if location.version != expected_version:
         raise StaleLocation
 
+    if "branch_id" in normalized or "department_id" in normalized:
+        next_branch = normalized.get("branch_id", location.branch_id)
+        next_dept = normalized.get("department_id", location.department_id)
+        if next_dept is not None and next_branch is None:
+            raise LocationValidation([("department_id", "invalid")])
+        if not validate_active_org_scope(workspace_id, next_branch, next_dept):
+            field = "department_id" if next_dept is not None else "branch_id"
+            raise LocationValidation([(field, "invalid")])
+
     changes = {
         field: value for field, value in normalized.items() if getattr(location, field) != value
     }
@@ -248,13 +325,18 @@ class LocationService:
     ) -> LocationPage:
         try:
             account_id = self.current_account_id(token)
-            if not memberships_granting(account_id, workspace_id, READ_LOCATIONS).exists():
+            scope = resolve_membership_scope(account_id, workspace_id, READ_LOCATIONS)
+            if scope is None:
                 raise LocationNotFound
             admission = self.admission.admit("read", account_id, workspace_id, source)
             if not admission.allowed:
                 raise RateLimited(admission.retry_after)
             return _list_locations_page(
-                workspace_id, limit=limit, cursor=cursor, filters=filters or {}
+                workspace_id,
+                limit=limit,
+                cursor=cursor,
+                filters=filters or {},
+                scope=scope,
             )
         except (LocationNotFound, LocationValidation, RateLimited):
             raise
@@ -278,13 +360,16 @@ class LocationService:
     def read(self, token, workspace_id, location_id, source="local") -> LocationSnapshot:
         try:
             account_id = self.current_account_id(token)
-            if not memberships_granting(account_id, workspace_id, READ_LOCATIONS).exists():
+            scope = resolve_membership_scope(account_id, workspace_id, READ_LOCATIONS)
+            if scope is None:
                 raise LocationNotFound
             admission = self.admission.admit("read", account_id, workspace_id, source)
             if not admission.allowed:
                 raise RateLimited(admission.retry_after)
             location = Location.objects.filter(pk=location_id, workspace_id=workspace_id).first()
-            if location is None:
+            if location is None or not scope_allows_target(
+                scope, branch_id=location.branch_id, department_id=location.department_id
+            ):
                 raise LocationNotFound
             return location_snapshot(location)
         except (LocationNotFound, RateLimited):

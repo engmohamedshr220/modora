@@ -7,9 +7,17 @@ import {
 } from "react";
 import {
   locationMessages,
+  organizationMessages,
   settingsMessages,
   type Locale,
 } from "../i18n/messages";
+import {
+  listBranches,
+  listDepartments,
+  orgLocalizedLabel,
+  type BranchRecord,
+  type DepartmentRecord,
+} from "./organizationApi";
 import {
   CatalogError,
   createLocation,
@@ -59,7 +67,13 @@ export function WorkspaceLocations({
   defaultTimeZone?: string;
 }) {
   const copy = locationMessages[locale];
+  const orgCopy = organizationMessages[locale];
   const tzLabels = settingsMessages[locale].options;
+
+  const [branches, setBranches] = useState<BranchRecord[]>([]);
+  const [departments, setDepartments] = useState<DepartmentRecord[]>([]);
+  const [branchId, setBranchId] = useState("");
+  const [departmentId, setDepartmentId] = useState("");
 
   const [page, setPage] = useState<LocationPage | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -109,6 +123,8 @@ export function WorkspaceLocations({
     setMeetingAr("");
     setIsActive(true);
     setIsPublic(true);
+    setBranchId("");
+    setDepartmentId("");
     setFieldErrors({});
     setStaleConflict(false);
     setSubmitError(null);
@@ -128,6 +144,8 @@ export function WorkspaceLocations({
       setMeetingAr(record.meeting_instructions?.ar ?? "");
       setIsActive(record.is_active);
       setIsPublic(record.is_public);
+      setBranchId(record.branch_id ?? "");
+      setDepartmentId(record.department_id ?? "");
       setFieldErrors({});
       setStaleConflict(false);
       setSubmitError(null);
@@ -138,6 +156,28 @@ export function WorkspaceLocations({
 
   useEffect(() => {
     const controller = new AbortController();
+    void listBranches(locale, workspace, {
+      status: "active",
+      limit: 100,
+      signal: controller.signal,
+    })
+      .then((res) => {
+        if (!controller.signal.aborted) setBranches(res.results);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setBranches([]);
+      });
+    void listDepartments(locale, workspace, {
+      status: "active",
+      limit: 100,
+      signal: controller.signal,
+    })
+      .then((res) => {
+        if (!controller.signal.aborted) setDepartments(res.results);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setDepartments([]);
+      });
     void listLocations(locale, workspace, { cursor }, controller.signal)
       .then((result) => {
         if (controller.signal.aborted) return;
@@ -283,6 +323,8 @@ export function WorkspaceLocations({
                 : null,
             is_active: isActive,
             is_public: isPublic,
+            branch_id: branchId || null,
+            department_id: branchId ? departmentId || null : null,
           },
           editingEtag,
           controller.signal,
@@ -306,6 +348,10 @@ export function WorkspaceLocations({
               : {}),
             is_active: isActive,
             is_public: isPublic,
+            ...(branchId ? { branch_id: branchId } : {}),
+            ...(branchId && departmentId
+              ? { department_id: departmentId }
+              : {}),
             key: crypto.randomUUID(),
           },
           controller.signal,
@@ -424,6 +470,30 @@ export function WorkspaceLocations({
                       <span className="location-badge">
                         {item.is_public ? copy.publicBadge : copy.privateBadge}
                       </span>
+                      {(item.branch_id || item.department_id) && (
+                        <span className="location-badge">
+                          {(() => {
+                            const branch = branches.find(
+                              (b) => b.id === item.branch_id,
+                            );
+                            const dept = departments.find(
+                              (d) => d.id === item.department_id,
+                            );
+                            const bLabel = branch
+                              ? orgLocalizedLabel(branch.name, locale) ||
+                                branch.code
+                              : item.branch_id;
+                            if (item.department_id) {
+                              const dLabel = dept
+                                ? orgLocalizedLabel(dept.name, locale) ||
+                                  dept.code
+                                : item.department_id;
+                              return `${bLabel ?? ""} / ${dLabel}`;
+                            }
+                            return `${orgCopy.scopeBranch}: ${bLabel}`;
+                          })()}
+                        </span>
+                      )}
                     </div>
                   </div>
                   <p className="profile-hint">
@@ -740,6 +810,52 @@ export function WorkspaceLocations({
               />
               <span>{copy.isPublic}</span>
             </label>
+
+            {branches.length > 0 && (
+              <>
+                <label>
+                  {orgCopy.scopeBranch}
+                  <select
+                    disabled={busy}
+                    value={branchId}
+                    onChange={(event) => {
+                      setBranchId(event.target.value);
+                      setDepartmentId("");
+                    }}
+                  >
+                    <option value="">{orgCopy.scopeWorkspaceWide}</option>
+                    {branches.map((branch) => (
+                      <option key={branch.id} value={branch.id}>
+                        {orgLocalizedLabel(branch.name, locale) || branch.code}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {branchId &&
+                  departments.some((d) => d.branch_id === branchId) && (
+                    <label>
+                      {orgCopy.scopeDepartment}
+                      <select
+                        disabled={busy}
+                        value={departmentId}
+                        onChange={(event) =>
+                          setDepartmentId(event.target.value)
+                        }
+                      >
+                        <option value="">{orgCopy.scopeBranch}</option>
+                        {departments
+                          .filter((d) => d.branch_id === branchId)
+                          .map((dept) => (
+                            <option key={dept.id} value={dept.id}>
+                              {orgLocalizedLabel(dept.name, locale) ||
+                                dept.code}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                  )}
+              </>
+            )}
 
             <div className="registration-actions">
               <button type="submit" disabled={busy || !!deadline}>

@@ -70,7 +70,9 @@ class ServicePolicyTests(unittest.TestCase):
         self.assertFalse(normalized_patch["is_active"])
 
     def test_shared_registries(self):
-        self.assertEqual(roles_granting(READ_SERVICES), frozenset({"owner"}))
+        self.assertEqual(
+            roles_granting(READ_SERVICES), frozenset({"owner", "receptionist", "provider"})
+        )
         self.assertEqual(roles_granting(WRITE_SERVICES), frozenset({"owner"}))
         self.assertIn("service.created", ALLOWED_EVENT_TYPES)
         self.assertIn("service.updated", ALLOWED_EVENT_TYPES)

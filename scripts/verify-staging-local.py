@@ -70,6 +70,7 @@ def seed_schedule_fixture(compose, env):
         "MODORA_SCHEDULE_TEST_SERVICE": seed["service_id"],
         "MODORA_AVAILABILITY_TEST_PROVIDER": seed["availability_provider_id"],
         "MODORA_AVAILABILITY_TEST_LOCATION": seed["availability_location_id"],
+        "MODORA_ORG_ROOM": seed["room_id"],
         "MODORA_AVAILABILITY_TEST_DATE": seed["availability_date"],
         "MODORA_AVAILABILITY_TEST_SLOT": json.dumps(seed["availability_slot"]),
         "MODORA_PUBLIC_TEST_GUEST_SLUG": seed["guest_profile_slug"],
@@ -79,7 +80,66 @@ def seed_schedule_fixture(compose, env):
     }
 
 
-def verify_public_bookings(compose, env):
+def seed_lead_fixture(compose, env, email, password):
+    fixture = (ROOT / "tests/crm_staging_fixture.py").read_text()
+    provider_email = "crm-provider@example.invalid"
+    provider_password = secrets.token_urlsafe(32)
+    fixture_input = f"{fixture}\nimport json\nprint(json.dumps(seed_crm({email!r}, {password!r}, {provider_email!r}, {provider_password!r})))\n"
+    result = subprocess.run(  # noqa: S603
+        [
+            *compose,
+            "exec",
+            "-T",
+            "web",
+            "python",
+            "manage.py",
+            "shell",
+            "-c",
+            "exec(__import__('sys').stdin.read())",
+        ],
+        input=fixture_input.encode(),
+        env=env,
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
+    require(result.returncode == 0, "CRM lead fixture setup failed")
+    seed = json.loads(result.stdout.splitlines()[-1])
+    return {
+        "MODORA_LEAD_TEST_EMAIL": email,
+        "MODORA_LEAD_TEST_PASSWORD": password,
+        "MODORA_LEAD_TEST_PROVIDER_EMAIL": provider_email,
+        "MODORA_LEAD_TEST_PROVIDER_PASSWORD": provider_password,
+        "MODORA_LEAD_TEST_WORKSPACE": seed["workspace_id"],
+        "MODORA_LEAD_TEST_BRANCH": seed["branch_id"],
+        "MODORA_LEAD_TEST_ASSIGNEE": seed["assignee_id"],
+        "MODORA_DEAL_TEST_LEAD": seed["deal_lead_id"],
+        "MODORA_FOLLOW_UP_TEST_LEAD": seed["follow_up_lead_id"],
+        "MODORA_FOLLOW_UP_TEST_PROVIDER": seed["provider_id"],
+        "MODORA_LEAD_TEST_OTHER_WORKSPACE": seed["other_workspace_id"],
+        "MODORA_LEAD_TEST_OTHER_LEAD": seed["other_lead_id"],
+    }
+
+
+def run_browser(args, *, cwd, env, timeout):
+    result = subprocess.run(  # noqa: S603
+        args,
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        timeout=timeout,
+        check=False,
+    )
+    if result.returncode == 0:
+        return
+    details = (result.stdout + result.stderr).decode(errors="replace")
+    for name, value in env.items():
+        if value and any(marker in name.lower() for marker in ("password", "secret", "token")):
+            details = details.replace(value, "[redacted]")
+    raise ValueError(f"Playwright browser checks failed:\n{details[-5000:]}")
+
+
+def verify_booking_fixture(compose, env, probe):
     fixture = (ROOT / "tests/staging_schedule_fixture.py").read_text()
     result = subprocess.run(  # noqa: S603
         [
@@ -93,13 +153,64 @@ def verify_public_bookings(compose, env):
             "-c",
             "exec(__import__('sys').stdin.read())",
         ],
-        input=(fixture + "\nverify_public_bookings()\n").encode(),
+        input=f"{fixture}\n{probe}()\n".encode(),
         env=env,
         capture_output=True,
         timeout=60,
         check=False,
     )
-    require(result.returncode == 0, "Public booking persistence checks failed")
+    require(result.returncode == 0, f"Staging booking probe {probe} failed")
+
+
+def phase_api_proxy_probe(origin, username, password):
+    import urllib.error
+    import urllib.request
+
+    authorization = base64.b64encode(f"{username}:{password}".encode()).decode()
+    for path in (
+        "/v1/payment_gateways",
+        "/v1/payments/attempts",
+        "/v1/billing_records",
+        "/v1/menu_items",
+        "/v1/orders",
+        "/v1/public/profiles/qa-check/menu",
+        "/v1/cases",
+        "/v1/case_tasks",
+    ):
+        for authorized in (False, True):
+            headers = {"Authorization": f"Basic {authorization}"} if authorized else {}
+            request = urllib.request.Request(origin + path, headers=headers)  # noqa: S310
+            try:
+                response = urllib.request.urlopen(request, timeout=5)  # noqa: S310
+            except urllib.error.HTTPError as error:
+                response = error
+            with response:
+                if not authorized:
+                    require(response.status == 401, "Reviewer authentication was bypassed")
+                else:
+                    require(response.status in (400, 401, 403, 404), "Unexpected API status")
+                    require(
+                        response.headers.get_content_type()
+                        in ("application/json", "application/problem+json"),
+                        "API request did not reach Django",
+                    )
+    webhook = "/v1/payment_webhooks/sandbox/aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa"
+    request = urllib.request.Request(  # noqa: S310
+        origin + webhook,
+        data=b"{}",
+        headers={"Authorization": f"Basic {authorization}", "Content-Type": "application/json"},
+    )
+    try:
+        response = urllib.request.urlopen(request, timeout=5)  # noqa: S310
+    except urllib.error.HTTPError as error:
+        response = error
+    with response:
+        require(response.status in (400, 403, 404), "Unexpected webhook response")
+        require(
+            response.headers.get_content_type() in ("application/json", "application/problem+json"),
+            "Webhook request did not reach Django",
+        )
+    print("P10–P12 API routes reached Django behind reviewer authentication.", flush=True)
 
 
 def session_probe(origin, username, password):
@@ -260,6 +371,13 @@ def main():
             "POSTGRES_PASSWORD": secrets.token_hex(32),
             "POSTGRES_DB": "modora_stage",
             "POSTGRES_USER": "modora_stage",
+            "MODORA_PAYMENTS_SANDBOX_ENABLED": "1",
+            "LEGAL_DOCUMENT_ENCRYPTION_KEY": base64.urlsafe_b64encode(
+                secrets.token_bytes(32)
+            ).decode(),
+            "PAYMENT_GATEWAY_SECRET_KEY": base64.urlsafe_b64encode(
+                secrets.token_bytes(32)
+            ).decode(),
             "MODORA_OWNER": owner,
             "MODORA_STAGING_PORT": str(port),
             "MODORA_REVIEWERS_FILE": str(reviewers),
@@ -325,7 +443,7 @@ def main():
                 raise ValueError("Failing migration was accepted")
             running = run([*compose, "ps", "--status", "running", "--services"], env=env).decode()
             require(
-                not set(running.split()) & {"web", "worker", "shell"},
+                not set(running.split()) & {"web", "worker", "beat", "shell"},
                 "Services started after a failed migration",
             )
             print("Failed migration withheld startup.", flush=True)
@@ -359,6 +477,7 @@ def main():
 
             origin = f"http://127.0.0.1:{port}"
             registration_probe(origin, "smoke", password)
+            phase_api_proxy_probe(origin, "smoke", password)
             session_probe(origin, "smoke", password)
             recovery_probe(origin, "smoke", password)
             workspace_probe(origin, "smoke", password)
@@ -376,26 +495,43 @@ def main():
                 MODORA_REVIEWER_USER="smoke",
                 MODORA_REVIEWER_PASSWORD=password,
             )
-            run(
+            run_browser(
                 ["npx", "playwright", "test", "shell.spec.ts", "--grep", "1280px"],
                 cwd=ROOT / "frontend",
                 env=browser_env,
                 timeout=120,
             )
             browser_env.update(seed_schedule_fixture(compose, env))
-            run(
+            lead_email = "crm-owner@example.invalid"
+            lead_password = secrets.token_urlsafe(24)
+            browser_env.update(seed_lead_fixture(compose, env, lead_email, lead_password))
+            run_browser(
                 [
                     "npx",
                     "playwright",
                     "test",
+                    "workspace-org-coordination-live.spec.ts",
                     "workspace-schedule-live.spec.ts",
                     "public-appointment-booking-live.spec.ts",
+                    "workspace-leads-live.spec.ts",
+                    "workspace-deals-live.spec.ts",
+                    "workspace-follow-ups-live.spec.ts",
+                    "--workers=1",
                 ],
                 cwd=ROOT / "frontend",
                 env=browser_env,
-                timeout=120,
+                timeout=300,
             )
-            verify_public_bookings(compose, env)
+            verify_booking_fixture(compose, env, "verify_public_bookings")
+            verify_booking_fixture(compose, env, "verify_scheduled_capacity_expiry")
+            print(
+                "Celery Beat expired a held booking, restored seats, and recorded one event and audit entry."
+            )
+            sys.path.insert(0, str(ROOT))
+            from tests.staging_p10_p12_probe import run_live_p10_p12_workflows
+
+            run_live_p10_p12_workflows(compose, env, origin, "smoke", password)
+            print("Private document bytes survived web container recreation.", flush=True)
             try:
                 run([*compose, "exec", "-T", "web", "python", "-c", "raise SystemExit(1)"], env=env)
             except ValueError:

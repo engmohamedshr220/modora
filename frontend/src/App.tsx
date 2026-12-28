@@ -8,6 +8,7 @@ import { SignInPage } from "./session/SignInPage";
 import { AccountPage } from "./session/AccountPage";
 import { LandingPage } from "./public/LandingPage";
 import { PublicProfilePage } from "./public/PublicProfilePage";
+import { AcceptInvitationPage } from "./workspaces/AcceptInvitationPage";
 import { WorkspacePage } from "./workspaces/WorkspacePage";
 import "./styles.css";
 
@@ -28,10 +29,18 @@ export function App({ initialLocale }: { initialLocale: Locale }) {
     saveLocale(next);
   }
 
+  const isWorkspacePath = path === "/account/workspace";
+
   return (
     <>
       <header className="site-header">
-        <div className="header-content">
+        <div
+          className={
+            isWorkspacePath
+              ? "header-content header-content--wide"
+              : "header-content"
+          }
+        >
           <div className="brand" lang="en" dir="ltr">
             <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
               <rect width="32" height="32" rx="8" fill="currentColor" />
@@ -64,7 +73,13 @@ export function App({ initialLocale }: { initialLocale: Locale }) {
           </div>
         </div>
       </header>
-      <main className="page-content">
+      <main
+        className={
+          isWorkspacePath
+            ? "page-content page-content--workspace"
+            : "page-content"
+        }
+      >
         {publicMatch ? (
           <PublicProfilePage
             locale={locale}
@@ -72,6 +87,8 @@ export function App({ initialLocale }: { initialLocale: Locale }) {
           />
         ) : path === "/recover-account" ? (
           <RecoveryPage locale={locale} />
+        ) : path === "/accept-invitation" ? (
+          <AcceptInvitationPage locale={locale} />
         ) : path === "/sign-in" ? (
           <SignInPage locale={locale} />
         ) : path === "/account/workspace" ? (

@@ -10,6 +10,11 @@ import {
   type AppointmentOutcome,
 } from "./appointmentDecisionsApi";
 import { CatalogError, type LocalizedText } from "./catalogApi";
+import {
+  listResources,
+  resourceLocalizedLabel,
+  type BookableResourceRecord,
+} from "./resourceApi";
 import { WorkspaceAppointmentNotifications } from "./WorkspaceAppointmentNotifications";
 
 type Copy = {
@@ -18,6 +23,9 @@ type Copy = {
   to: string;
   status: string;
   allStatuses: string;
+  resourceFilter: string;
+  allResources: string;
+  resourcesLabel: string;
   load: string;
   loading: string;
   empty: string;
@@ -43,6 +51,9 @@ const copyByLocale: Record<Locale, Copy> = {
     to: "To date (UTC)",
     status: "Status",
     allStatuses: "All statuses",
+    resourceFilter: "Resource",
+    allResources: "All resources",
+    resourcesLabel: "Resources",
     load: "Load calendar",
     loading: "Loading calendar…",
     empty: "No appointments in this date range.",
@@ -75,6 +86,9 @@ const copyByLocale: Record<Locale, Copy> = {
     to: "إلى تاريخ (UTC)",
     status: "الحالة",
     allStatuses: "جميع الحالات",
+    resourceFilter: "المورد",
+    allResources: "جميع الموارد",
+    resourcesLabel: "الموارد",
     load: "عرض التقويم",
     loading: "جارٍ تحميل التقويم…",
     empty: "لا توجد مواعيد في هذا النطاق الزمني.",
@@ -141,6 +155,8 @@ export function WorkspaceAppointmentCalendar({
   const [fromDate, setFromDate] = useState(initial.from);
   const [toDate, setToDate] = useState(initial.to);
   const [status, setStatus] = useState("");
+  const [resourceId, setResourceId] = useState("");
+  const [resources, setResources] = useState<BookableResourceRecord[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
   const [page, setPage] = useState<AppointmentCalendarPage | null>(null);
@@ -159,6 +175,23 @@ export function WorkspaceAppointmentCalendar({
     !Number.isFinite(diffMs) || diffMs <= 0 || diffMs > 31 * 86400 * 1000;
 
   useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    void listResources(locale, workspace, {
+      status: "active",
+      limit: 100,
+      signal: controller.signal,
+    })
+      .then((res) => {
+        if (!controller.signal.aborted) setResources(res.results);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setResources([]);
+      });
+    return () => controller.abort();
+  }, [open, locale, workspace]);
+
+  useEffect(() => {
     if (!open || rangeInvalid) return;
     const controller = new AbortController();
     getAppointmentCalendar(
@@ -168,6 +201,7 @@ export function WorkspaceAppointmentCalendar({
         startsFrom,
         startsTo,
         status: status || undefined,
+        resourceId: resourceId || undefined,
         cursor,
         limit: 25,
       },
@@ -197,6 +231,7 @@ export function WorkspaceAppointmentCalendar({
     locale,
     workspace,
     status,
+    resourceId,
     cursor,
     revision,
   ]);
@@ -302,6 +337,26 @@ export function WorkspaceAppointmentCalendar({
             ))}
           </select>
         </label>
+        {resources.length > 0 && (
+          <label>
+            {copy.resourceFilter}
+            <select
+              data-testid="calendar-resource"
+              value={resourceId}
+              onChange={(event) => {
+                setResourceId(event.target.value);
+                setCursor(null);
+              }}
+            >
+              <option value="">{copy.allResources}</option>
+              {resources.map((res) => (
+                <option key={res.id} value={res.id}>
+                  {resourceLocalizedLabel(res.name, locale)} ({res.code})
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <button
           type="button"
           data-testid="calendar-load"
@@ -367,6 +422,23 @@ export function WorkspaceAppointmentCalendar({
                         </>
                       )}
                     </p>
+                    {((item.resources && item.resources.length > 0) ||
+                      (item.resource_ids && item.resource_ids.length > 0)) && (
+                      <div className="location-badges">
+                        {item.resources && item.resources.length > 0 ? (
+                          item.resources.map((res) => (
+                            <span key={res.id} className="location-badge">
+                              <bdi>{labelFor(res.name, locale)}</bdi> (
+                              <bdi dir="ltr">{res.code}</bdi>)
+                            </span>
+                          ))
+                        ) : (
+                          <span className="location-badge">
+                            {copy.resourcesLabel}: {item.resource_ids?.length}
+                          </span>
+                        )}
+                      </div>
+                    )}
                     <div className="schedule-selectors">
                       {item.status === "confirmed" && (
                         <>

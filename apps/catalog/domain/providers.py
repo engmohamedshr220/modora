@@ -8,6 +8,10 @@ PROVIDER_CREATE_FIELDS = frozenset(
 )
 PROVIDER_PATCH_FIELDS = frozenset({"display_name", "is_active"})
 ASSIGNMENT_CREATE_FIELDS = frozenset({"provider_id", "service_id", "location_id"})
+DEPARTMENT_ASSIGNMENT_CREATE_FIELDS = frozenset(
+    {"provider_id", "branch_id", "department_id", "is_primary"}
+)
+DEPARTMENT_ASSIGNMENT_PATCH_FIELDS = frozenset({"is_primary"})
 
 
 def parse_canonical_uuid(raw) -> UUID:
@@ -107,4 +111,43 @@ def validate_assignment_create(data) -> tuple[dict, list[tuple[str, str]]]:
             normalized[field] = parse_canonical_uuid(data[field])
         except ValueError:
             errors.append((field, "invalid"))
+    return normalized, errors
+
+
+def validate_department_assignment_create(data) -> tuple[dict, list[tuple[str, str]]]:
+    if not isinstance(data, dict) or (set(data) - DEPARTMENT_ASSIGNMENT_CREATE_FIELDS):
+        return {}, [("body", "invalid")]
+
+    errors: list[tuple[str, str]] = []
+    normalized: dict = {}
+    for field in ("provider_id", "branch_id", "department_id"):
+        if field not in data:
+            errors.append((field, "required"))
+            continue
+        try:
+            normalized[field] = parse_canonical_uuid(data[field])
+        except ValueError:
+            errors.append((field, "invalid"))
+
+    if "is_primary" in data:
+        if not isinstance(data["is_primary"], bool):
+            errors.append(("is_primary", "invalid"))
+        else:
+            normalized["is_primary"] = data["is_primary"]
+    else:
+        normalized["is_primary"] = False
+
+    return normalized, errors
+
+
+def validate_department_assignment_patch(data) -> tuple[dict, list[tuple[str, str]]]:
+    if not isinstance(data, dict) or not data or (set(data) - DEPARTMENT_ASSIGNMENT_PATCH_FIELDS):
+        return {}, [("body", "invalid")]
+
+    errors: list[tuple[str, str]] = []
+    normalized: dict = {}
+    if "is_primary" not in data or not isinstance(data["is_primary"], bool):
+        errors.append(("is_primary", "invalid"))
+    else:
+        normalized["is_primary"] = data["is_primary"]
     return normalized, errors

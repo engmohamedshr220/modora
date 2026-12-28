@@ -5,9 +5,12 @@ from django.views.decorators.csrf import csrf_exempt
 
 from apps.catalog.api.serializers import (
     build_assignment_page_link,
+    build_department_assignment_page_link,
     build_provider_page_link,
     parse_assignment_body,
     parse_assignment_list_query,
+    parse_department_assignment_body,
+    parse_department_assignment_list_query,
     parse_provider_body,
     parse_provider_list_query,
 )
@@ -420,6 +423,170 @@ def provider_assignment_detail_endpoint(request, assignment_id):
             )
         else:
             service.delete_assignment(
+                request.COOKIES.get("modora_session"),
+                workspace_id,
+                assignment_id,
+                source_address(request),
+                request.modora_request_id,
+            )
+        return HttpResponse(status=204)
+    except Exception as error:  # noqa: BLE001
+        return _map_application_error(request, error, assignment_problem)
+
+
+@csrf_exempt
+def department_provider_assignments_collection_endpoint(request):
+    if request.method not in ("GET", "POST"):
+        return assignment_problem(request, "method_not_allowed", allow="GET, POST")
+
+    is_bearer = request.headers.get("Authorization") is not None
+    if is_bearer:
+        required_scope = READ_SCOPE if request.method == "GET" else WRITE_SCOPE
+        credential, rejected = _authenticate_bearer(
+            request, required_scope=required_scope, problem_fn=assignment_problem
+        )
+        if rejected is not None:
+            return rejected
+        workspace_id = credential.workspace_id
+    else:
+        workspace_id, rejected = _session_precheck(
+            request, allowed_methods=("GET", "POST"), problem_fn=assignment_problem
+        )
+        if rejected is not None:
+            return rejected
+
+    if request.method == "GET":
+        rejected = _reject_empty_body_expected(request, assignment_problem)
+        if rejected is not None:
+            return rejected
+        query, rejected = parse_department_assignment_list_query(request)
+        if rejected is not None:
+            return rejected
+        limit, cursor, filters = query
+        try:
+            service = provider_service()
+            if is_bearer:
+                page = service.list_department_assignments_by_credential(
+                    workspace_id, limit=limit, cursor=cursor, filters=filters
+                )
+            else:
+                page = service.list_department_assignments(
+                    request.COOKIES.get("modora_session"),
+                    workspace_id,
+                    source=source_address(request),
+                    limit=limit,
+                    cursor=cursor,
+                    filters=filters,
+                )
+            return JsonResponse(
+                page_envelope(
+                    page.results,
+                    build_department_assignment_page_link(request, limit, page.next, filters),
+                    build_department_assignment_page_link(request, limit, page.previous, filters),
+                )
+            )
+        except Exception as error:  # noqa: BLE001
+            return _map_application_error(request, error, assignment_problem)
+
+    if request.GET:
+        return assignment_problem(request, "validation_error", fields=[("body", "invalid")])
+    parsed, rejected = parse_department_assignment_body(request)
+    if rejected is not None:
+        return rejected
+    data, _, idempotency_key = parsed
+    try:
+        service = provider_service()
+        if is_bearer:
+            snapshot, replayed = service.create_department_assignment_by_credential(
+                credential.credential_id,
+                workspace_id,
+                data,
+                request.modora_request_id,
+                idempotency_key=idempotency_key,
+            )
+        else:
+            snapshot, replayed = service.create_department_assignment(
+                request.COOKIES.get("modora_session"),
+                workspace_id,
+                data,
+                source_address(request),
+                request.modora_request_id,
+                idempotency_key=idempotency_key,
+            )
+        return _snapshot_response(snapshot, status=201, replayed=replayed)
+    except Exception as error:  # noqa: BLE001
+        return _map_application_error(request, error, assignment_problem)
+
+
+@csrf_exempt
+def department_provider_assignment_detail_endpoint(request, assignment_id):
+    if request.method not in ("PATCH", "DELETE"):
+        return assignment_problem(request, "method_not_allowed", allow="PATCH, DELETE")
+
+    is_bearer = request.headers.get("Authorization") is not None
+    if is_bearer:
+        credential, rejected = _authenticate_bearer(
+            request, required_scope=WRITE_SCOPE, problem_fn=assignment_problem
+        )
+        if rejected is not None:
+            return rejected
+        workspace_id = credential.workspace_id
+    else:
+        workspace_id, rejected = _session_precheck(
+            request, allowed_methods=("PATCH", "DELETE"), problem_fn=assignment_problem
+        )
+        if rejected is not None:
+            return rejected
+
+    if request.GET:
+        return assignment_problem(request, "validation_error", fields=[("body", "invalid")])
+
+    if request.method == "PATCH":
+        parsed, rejected = parse_department_assignment_body(request)
+        if rejected is not None:
+            return rejected
+        data, expected_etag, idempotency_key = parsed
+        try:
+            service = provider_service()
+            if is_bearer:
+                snapshot, replayed = service.update_department_assignment_by_credential(
+                    credential.credential_id,
+                    workspace_id,
+                    assignment_id,
+                    data,
+                    expected_etag,
+                    request.modora_request_id,
+                    idempotency_key=idempotency_key,
+                )
+            else:
+                snapshot, replayed = service.update_department_assignment(
+                    request.COOKIES.get("modora_session"),
+                    workspace_id,
+                    assignment_id,
+                    data,
+                    expected_etag,
+                    source_address(request),
+                    request.modora_request_id,
+                    idempotency_key=idempotency_key,
+                )
+            return _snapshot_response(snapshot, replayed=replayed)
+        except Exception as error:  # noqa: BLE001
+            return _map_application_error(request, error, assignment_problem)
+
+    rejected = _reject_empty_body_expected(request, assignment_problem)
+    if rejected is not None:
+        return rejected
+    try:
+        service = provider_service()
+        if is_bearer:
+            service.delete_department_assignment_by_credential(
+                credential.credential_id,
+                workspace_id,
+                assignment_id,
+                request.modora_request_id,
+            )
+        else:
+            service.delete_department_assignment(
                 request.COOKIES.get("modora_session"),
                 workspace_id,
                 assignment_id,

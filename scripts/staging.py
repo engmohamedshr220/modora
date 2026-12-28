@@ -232,7 +232,7 @@ def validate_config(config, project, owner, directory, port, source=None):
     source = source or directory / "source"
     services = config["services"]
     require(
-        set(services) == {"postgres", "redis", "migrate", "web", "worker", "shell"},
+        set(services) == {"postgres", "redis", "migrate", "web", "worker", "beat", "shell"},
         "Unexpected staging services",
     )
     for name, service in services.items():
@@ -257,7 +257,7 @@ def validate_config(config, project, owner, directory, port, source=None):
             ),
             "Unexpected service network or privileges",
         )
-        if name in {"web", "worker", "migrate", "shell"}:
+        if name in {"web", "worker", "beat", "migrate", "shell"}:
             require(
                 service.get("image") == f"{project}-{'shell' if name == 'shell' else 'app'}:local",
                 "Unexpected application image",
@@ -297,9 +297,22 @@ def validate_config(config, project, owner, directory, port, source=None):
                     ],
                     "Unexpected database mount",
                 )
+            elif name == "web":
+                require(
+                    service.get("volumes")
+                    == [
+                        {
+                            "type": "volume",
+                            "source": "legal_documents",
+                            "target": "/var/lib/modora/legal-documents",
+                            "volume": {},
+                        }
+                    ],
+                    "Unexpected document storage mount",
+                )
             else:
                 require(not service.get("volumes"), "Unexpected service mount")
-        if name in {"web", "worker", "migrate"}:
+        if name in {"web", "worker", "beat", "migrate"}:
             settings = service["environment"]
             require(
                 settings["POSTGRES_HOST"] == "postgres"
@@ -310,8 +323,15 @@ def validate_config(config, project, owner, directory, port, source=None):
                 and settings["CELERY_RESULT_BACKEND"] == "redis://redis:6379/2",
                 "Unexpected application targets",
             )
-    for kind, expected in (("networks", "default"), ("volumes", "postgres_data")):
-        require(set(config[kind]) == {expected}, "Unexpected staging resources")
+    require(set(config["networks"]) == {"default"}, "Unexpected staging networks")
+    require(
+        set(config["volumes"]) == {"postgres_data", "legal_documents"}, "Unexpected staging volumes"
+    )
+    for kind, expected in (
+        ("networks", "default"),
+        ("volumes", "postgres_data"),
+        ("volumes", "legal_documents"),
+    ):
         resource = config[kind][expected]
         require(
             resource["name"] == f"{project}_{expected}"

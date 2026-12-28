@@ -1,7 +1,7 @@
 # Feature Specification: P5.07 — Solo Appointment End-to-End Scenario
 
 **Feature Branch**: `feat/p5-ops-metrics`
-**Status**: Specified (Pending Docker Desktop for live DB/Redis/webhook execution)
+**Status**: Locally verified
 
 ## Summary
 
@@ -18,4 +18,4 @@ Verify the complete solo clinic appointment lifecycle across the bilingual web U
 ## Execution Status
 
 - **Static / route-mocked checks:** Implemented and runnable locally.
-- **Live PostgreSQL + Redis + Celery + signed webhook E2E:** Pending Docker Desktop.
+- **Live PostgreSQL + Redis + Celery + signed webhook E2E:** Passed. See the [P5.07 execution results](../../docs/p4-p8-verification-report.md#p507-solo-appointment-acceptance).

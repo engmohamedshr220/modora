@@ -30,6 +30,7 @@ Local project references (kept outside Git): `BUSINESS_EXAMPLES.md` and `MODORA_
 | **Availability** | Computed, advisory free time derived from schedules, policies and existing reservations. Never stored as truth. | Appointment | `booking` (query) | التوافر (proposed — owner review) |
 | **Resource** | An exclusive bookable asset (room, chair, pitch, equipment) that can constrain a reservation. | Provider | `catalog` | المورد (proposed — owner review) |
 | **Customer** | A workspace-scoped contact who books or buys. Matching and repeat policies are workspace-configurable. | User; Participant; Lead | `customers` | العميل (proposed — owner review) |
+| **Lead** | A workspace-scoped sales inquiry with contact details, source, organizational scope and optional staff assignment. Lead capture does not create or modify a Customer. | Customer; Deal | `crm` | عميل محتمل (proposed — owner review) |
 | **Appointment** | An exclusive time-interval reservation `[start, end)` of a Provider (and optional Resources) at a Location for a Service. | Capacity Booking; Payment | `booking` | الموعد (proposed — owner review) |
 | **Occurrence** | A scheduled instance of a capacity Service (departure, class, event session) with finite total capacity. | Service | `booking` | الجلسة المجدولة (proposed — owner review) |
 | **Capacity Booking** | A reservation of a quantity from one Occurrence. While in the `held` state it consumes capacity until it expires. | Appointment | `booking` | حجز سعة (proposed — owner review) |
@@ -51,6 +52,7 @@ Local project references (kept outside Git): `BUSINESS_EXAMPLES.md` and `MODORA_
 | Role vs entitlement | A role decides *who* may perform an action. An entitlement decides *whether the workspace may use* the capability at all. Both must allow an action. |
 | Customer vs booking participant | A Customer is the workspace's persistent contact and booker. A Participant is a person included in a specific reservation, who may not be a Customer. |
 | Appointment vs capacity booking | An appointment consumes an exclusive interval (no overlap per provider or resource). A capacity booking consumes a quantity (sum of active quantities ≤ capacity). |
+| Lead vs Customer | A Lead records sales interest and remains independent of the Customer booking record. Matching contact information does not merge either record. |
 | Booking vs payment | Booking state describes the reservation. Payment state describes settlement with a gateway. A pending checkout or redirect never changes booking state. Late payments are reconciled explicitly. |
 | Event vs delivery attempt | An event is recorded once per committed transition and keeps one stable ID. A delivery tracks that event for one endpoint. Each attempt has its own outcome and uses the same event ID. |
 
@@ -66,7 +68,8 @@ Local project references (kept outside Git): `BUSINESS_EXAMPLES.md` and `MODORA_
 | `billing` | Billing Record | `workspaces`, `customers` |
 | `payments` | Payment Attempt (and later refunds and gateway adapters) | `billing`, `workspaces` |
 | `integrations` *(new, ADR-0002)* | API Credential, Webhook Endpoint, Event, Webhook Delivery and its attempts | `workspaces`. Domain modules call its `record_event` service inside their transaction. |
-| `crm`, `orders`, `legal` | Out of scope for P0.01. Each defines its entities in P9, P11 and P12. | — |
+| `crm` | Lead (P9.01), Deal, Pipeline, and Deal-linked Follow-up (P9.02–P9.03). Follow-ups own due time, assignee, lifecycle, and private activity history. | `workspaces`, `integrations`, `identity` |
+| `orders`, `legal` | Out of scope for P0.01. Each defines its entities in P11 and P12. | — |
 
 Platform-level (not tenant-owned): User, Session, plan catalog, business template catalog.
 
@@ -186,6 +189,34 @@ erDiagram
         string status
     }
 ```
+
+### 3c. CRM sales workflow
+
+```mermaid
+erDiagram
+    WORKSPACE ||--o{ LEAD : captures
+    LEAD ||--o| DEAL : converts_to
+    WORKSPACE ||--o| PIPELINE : configures
+    PIPELINE ||--|{ PIPELINE_STAGE : defines
+    DEAL }o--|| PIPELINE_STAGE : occupies
+    DEAL ||--o{ FOLLOW_UP : schedules
+    MEMBERSHIP ||--o{ FOLLOW_UP : assigned_to
+    DEAL ||--o{ DEAL_ACTIVITY : records
+    FOLLOW_UP |o--o{ DEAL_ACTIVITY : annotates
+
+    FOLLOW_UP {
+        uuid id
+        uuid workspace_id
+        uuid deal_id
+        uuid assignee_membership_id
+        datetime due_at "UTC instant"
+        string status
+        int version
+        datetime resolved_at "nullable"
+    }
+```
+
+CRM owns all three workflow aggregates. Follow-up assignment, due-time conversion, state transitions, and event/audit recording run through CRM application use cases; cross-module permission, timezone, assignee, audit, and event capabilities use their public Workspaces and Integrations interfaces. Provider completion requires the provider's own in-scope assignment. The stored due instant remains UTC when the workspace display zone changes.
 
 ## Ownership and access scope
 

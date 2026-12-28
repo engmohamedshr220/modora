@@ -128,6 +128,8 @@ class LocationApiTests(TestCase):
                 "time_zone": "Africa/Cairo",
                 "is_active": True,
                 "is_public": True,
+                "branch_id": None,
+                "department_id": None,
                 "updated_at": first_body["updated_at"],
             },
         )

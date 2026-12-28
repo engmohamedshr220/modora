@@ -2,6 +2,7 @@ from apps.catalog.application.locations import LocationService
 from apps.catalog.application.profile import ProfileService
 from apps.catalog.application.providers import ProviderService
 from apps.catalog.application.publishing import PublishingService
+from apps.catalog.application.resources import ResourceService
 from apps.catalog.application.schedules import ScheduleService
 from apps.catalog.application.services import CatalogServiceService
 from apps.catalog.infrastructure.locks import PostgresLocks
@@ -10,6 +11,7 @@ from apps.catalog.infrastructure.rate_limits import (
     ProfileAdmission,
     ProviderAdmission,
     PublicProfileAdmission,
+    ResourceAdmission,
     ServiceAdmission,
 )
 from apps.identity.application.sessions import current_account_id, locked_account_id
@@ -85,6 +87,19 @@ def schedule_service():
         locked_account_id,
         ProviderAdmission(
             settings.REGISTRATION_REDIS_URL, settings.CATALOG_PROVIDER_RATE_NAMESPACE
+        ),
+        PostgresLocks(),
+    )
+
+
+def resource_service():
+    from django.conf import settings
+
+    return ResourceService(
+        current_account_id,
+        locked_account_id,
+        ResourceAdmission(
+            settings.REGISTRATION_REDIS_URL, settings.CATALOG_RESOURCE_RATE_NAMESPACE
         ),
         PostgresLocks(),
     )

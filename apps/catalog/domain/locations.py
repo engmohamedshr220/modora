@@ -1,3 +1,4 @@
+from uuid import UUID
 from zoneinfo import available_timezones
 
 from apps.catalog.domain.profile import validate_bilingual_text
@@ -12,6 +13,8 @@ CREATE_FIELDS = frozenset(
         "meeting_instructions",
         "is_active",
         "is_public",
+        "branch_id",
+        "department_id",
     }
 )
 PATCH_FIELDS = CREATE_FIELDS
@@ -102,6 +105,29 @@ def _validate_fields(data: dict, *, creating: bool) -> tuple[dict, list[tuple[st
                 errors.append((flag, "invalid"))
             else:
                 normalized[flag] = data[flag]
+
+    for scope_field in ("branch_id", "department_id"):
+        if scope_field in data:
+            raw_val = data[scope_field]
+            if raw_val is None:
+                normalized[scope_field] = None
+            elif not isinstance(raw_val, str):
+                errors.append((scope_field, "invalid"))
+            else:
+                try:
+                    parsed = UUID(raw_val)
+                    if str(parsed) != raw_val:
+                        raise ValueError
+                    normalized[scope_field] = parsed
+                except ValueError:
+                    errors.append((scope_field, "invalid"))
+
+    if (
+        creating
+        and normalized.get("department_id") is not None
+        and normalized.get("branch_id") is None
+    ):
+        errors.append(("department_id", "invalid"))
 
     return normalized, errors
 

@@ -124,3 +124,67 @@ def notification_history_service():
 
 def notification_broker():
     return CeleryNotificationBroker()
+
+
+def schedule_coordination_service():
+    from apps.booking.application.coordination import ScheduleCoordinationService
+
+    return ScheduleCoordinationService(
+        _booking_authority("modora:booking:schedule_coordination:v1")
+    )
+
+
+def room_coordination_service():
+    from apps.booking.application.room_coordination import RoomCoordinationService
+
+    return RoomCoordinationService(_booking_authority("modora:booking:room_coordination:v1"))
+
+
+def transfer_service():
+    from apps.booking.application.transfers import TransferService
+
+    return TransferService(
+        _booking_authority("modora:booking:transfer:v1"), PostgresLocks(), IdempotencyService()
+    )
+
+
+def waitlist_service():
+    from apps.booking.application.waitlist import WaitlistService
+
+    return WaitlistService(
+        _booking_authority("modora:booking:waitlist:v1"), PostgresLocks(), IdempotencyService()
+    )
+
+
+def occurrence_service():
+    from apps.booking.application.occurrences import OccurrenceService
+
+    return OccurrenceService(
+        _booking_authority("modora:booking:occurrences:v1"), PostgresLocks(), IdempotencyService()
+    )
+
+
+def capacity_booking_service():
+    from apps.booking.application.capacity_bookings import CapacityBookingService
+
+    return CapacityBookingService(
+        _booking_authority("modora:booking:capacity_bookings:v1"),
+        PostgresLocks(),
+        IdempotencyService(),
+    )
+
+
+def capacity_hold_expiry_service():
+    from apps.booking.application.capacity_expiry import CapacityHoldExpiryService
+
+    return CapacityHoldExpiryService(PostgresLocks())
+
+
+def free_busy_service():
+    from apps.booking.application.free_busy import FreeBusyService
+
+    return FreeBusyService(
+        _booking_authority("modora:booking:free_busy:v1"),
+        PostgresLocks(),
+        IdempotencyService(),
+    )

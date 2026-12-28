@@ -10,6 +10,21 @@ const eventLabelKeys = {
   "booking_policy.updated": "bookingPolicyUpdated",
   "appointment_buffer.updated": "appointmentBufferUpdated",
   "appointment.created": "appointmentCreated",
+  "lead.created": "leadCreated",
+  "lead.updated": "leadUpdated",
+  "deal.created": "dealCreated",
+  "deal.stage_changed": "dealStageChanged",
+  "pipeline.updated": "pipelineUpdated",
+  "follow_up.created": "followUpCreated",
+  "follow_up.updated": "followUpUpdated",
+  "follow_up.completed": "followUpCompleted",
+  "follow_up.cancelled": "followUpCancelled",
+  "billing_record.issued": "billingRecordIssued",
+  "billing_record.voided": "billingRecordVoided",
+  "payment.initiated": "paymentInitiated",
+  "payment.succeeded": "paymentSucceeded",
+  "payment.failed": "paymentFailed",
+  "payment.refunded": "paymentRefunded",
 } as const;
 
 export type WebhookEventType = keyof typeof eventLabelKeys;

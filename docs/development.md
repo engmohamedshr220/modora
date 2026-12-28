@@ -21,12 +21,14 @@ docker compose ps
 
 The web health response checks PostgreSQL and the shared cache. The smoke command sends a fresh probe to the separate worker and waits up to 30 seconds. Change `MODORA_WEB_PORT` in `.env` if port 8000 is occupied and use that port in the health URL. Set `COMPOSE_PROJECT_NAME` to a unique name when running multiple copies, and choose a different web port for each.
 
+Run one Celery Beat scheduler per stack. It queues periodic work such as expired capacity holds, appointment notifications, and webhook retries. The separate worker executes those tasks.
+
 The image is built from `uv.lock`. Run `docker compose up --build --wait --wait-timeout 300` after changing Python code or dependencies. When dependencies change, update the lock with `uv lock` using uv 0.10.0.
 
 ### Stop and recover
 
 ```sh
-docker compose logs --tail=100 migrate web worker
+docker compose logs --tail=100 migrate web worker beat
 docker compose logs --tail=100 postgres redis
 docker compose down
 docker compose up --wait --wait-timeout 300

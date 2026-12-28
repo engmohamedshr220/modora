@@ -5,8 +5,10 @@ from apps.booking.application.reservations import appointment_snapshot
 from apps.booking.domain.calendar import format_local_instant, validate_calendar_range
 from apps.booking.domain.decisions import validate_list_status
 from apps.booking.models import Appointment
+from apps.catalog.application.resources import get_resources_by_ids
 from apps.workspaces.application.entitlements import require_module_access
-from apps.workspaces.domain.entitlements import APPOINTMENT_BOOKING
+from apps.workspaces.application.permissions import scope_location_filter
+from apps.workspaces.domain.entitlements import APPOINTMENT_BOOKING, RESOURCE_MANAGEMENT
 from apps.workspaces.domain.permissions import READ_APPOINTMENTS
 from modora.api.pagination import SignedCursorCodec
 
@@ -29,6 +31,7 @@ def apply_appointment_filters(
     location_id=None,
     service_id=None,
     customer_id=None,
+    resource_id=None,
     starts_from=None,
     starts_to=None,
 ):
@@ -44,15 +47,31 @@ def apply_appointment_filters(
         queryset = queryset.filter(service_id=service_id)
     if customer_id is not None:
         queryset = queryset.filter(customer_id=customer_id)
+    if resource_id is not None:
+        queryset = queryset.filter(resource_links__resource_id=resource_id)
     if start_utc is not None and end_utc is not None:
         queryset = queryset.filter(starts_at__gte=start_utc, starts_at__lt=end_utc)
     return queryset
 
 
-def _calendar_item(appointment):
+def _calendar_item(appointment, resource_map):
     base = appointment_snapshot(appointment)
+    resources = []
+    for rid_str in base["resource_ids"]:
+        for rid, info in resource_map.items():
+            if str(rid) == rid_str:
+                resources.append(
+                    {
+                        "id": str(info.id),
+                        "code": info.code,
+                        "resource_type": info.resource_type,
+                        "name": dict(info.name),
+                    }
+                )
+                break
     return {
         **base,
+        "resources": resources,
         "service_name": dict(appointment.service.name or {}),
         "provider_name": dict(appointment.provider.display_name or {}),
         "location_name": dict(appointment.location.name or {}),
@@ -126,15 +145,23 @@ class CalendarService:
         location_id=None,
         service_id=None,
         customer_id=None,
+        resource_id=None,
         limit=25,
         cursor=None,
     ):
-        self.authority.authorize(actor, workspace_id, READ_APPOINTMENTS)
+        _, _, auth_scope = self.authority.authorize_scoped(actor, workspace_id, READ_APPOINTMENTS)
         require_module_access(workspace_id, APPOINTMENT_BOOKING)
+        if resource_id is not None:
+            require_module_access(workspace_id, RESOURCE_MANAGEMENT)
         if starts_from is None or starts_to is None:
             raise InvalidCalendarQuery("starts_range")
-        queryset = Appointment.objects.filter(workspace_id=workspace_id).select_related(
-            "service", "provider", "location", "customer"
+        queryset = (
+            Appointment.objects.filter(
+                scope_location_filter(auth_scope, prefix="location__"),
+                workspace_id=workspace_id,
+            )
+            .select_related("service", "provider", "location", "customer")
+            .prefetch_related("resource_links")
         )
         try:
             queryset = apply_appointment_filters(
@@ -144,6 +171,7 @@ class CalendarService:
                 location_id=location_id,
                 service_id=service_id,
                 customer_id=customer_id,
+                resource_id=resource_id,
                 starts_from=starts_from,
                 starts_to=starts_to,
             )
@@ -152,4 +180,9 @@ class CalendarService:
         rows, next_cursor, previous_cursor = _paginate_by_start(
             queryset, workspace_id, limit, cursor
         )
-        return [_calendar_item(row) for row in rows], next_cursor, previous_cursor
+        page_rids = sorted(
+            {link.resource_id for row in rows for link in row.resource_links.all()},
+            key=str,
+        )
+        resource_map = get_resources_by_ids(workspace_id, page_rids) if page_rids else {}
+        return [_calendar_item(row, resource_map) for row in rows], next_cursor, previous_cursor

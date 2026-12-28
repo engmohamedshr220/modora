@@ -191,14 +191,17 @@ class WaitlistService:
         *,
         rate_limit: int = 10,
         window_seconds: int = 60,
+        offerings: tuple[Offering, ...] = OFFERINGS,
     ) -> None:
         self._repository = repository
         self._rate_limiter = rate_limiter or AllowAllRateLimiter()
         self._rate_limit = rate_limit
         self._window_seconds = window_seconds
+        self._offerings = offerings
+        self._offerings_by_slug = {item.slug: item for item in offerings}
 
     def list_offerings(self) -> tuple[Offering, ...]:
-        return OFFERINGS
+        return self._offerings
 
     def join_waitlist(
         self,
@@ -224,6 +227,7 @@ class WaitlistService:
             locale=locale,
             offering_slug=offering_slug,
             consent=consent,
+            offerings_by_slug=self._offerings_by_slug,
         )
         created = self._repository.upsert_entry(validated)
         # Never log email or raw client identifiers.

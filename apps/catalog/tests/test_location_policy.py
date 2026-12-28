@@ -65,7 +65,9 @@ class LocationPolicyTests(unittest.TestCase):
         self.assertEqual(normalized_patch, {"address": None})
 
     def test_shared_registries(self):
-        self.assertEqual(roles_granting(READ_LOCATIONS), frozenset({"owner"}))
+        self.assertEqual(
+            roles_granting(READ_LOCATIONS), frozenset({"owner", "receptionist", "provider"})
+        )
         self.assertEqual(roles_granting(WRITE_LOCATIONS), frozenset({"owner"}))
         self.assertIn("location.created", ALLOWED_EVENT_TYPES)
         self.assertIn("location.updated", ALLOWED_EVENT_TYPES)

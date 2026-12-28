@@ -48,7 +48,8 @@ class SessionResponseMiddleware:
             request.modora_request_id = request_id(request)
         response = self.get_response(request)
         response["Modora-Request-Id"] = request.modora_request_id
-        response["Cache-Control"] = "no-store"
+        if response.get("Cache-Control") != "private, no-store":
+            response["Cache-Control"] = "no-store"
         if request.path == "/v1/api_credentials/self":
             patch_vary_headers(response, ["Authorization", "Accept-Language"])
         else:
@@ -57,7 +58,15 @@ class SessionResponseMiddleware:
             request.path == "/v1/workspaces/current"
             or is_catalog_path(request.path)
             or is_customers_path(request.path)
+            or is_crm_path(request.path)
+            or is_billing_path(request.path)
+            or is_payments_path(request.path)
+            or is_orders_path(request.path)
+            or is_legal_path(request.path)
             or is_onboarding_path(request.path)
+            or request.path.startswith(
+                ("/v1/memberships", "/v1/staff_invitations", "/v1/branches", "/v1/departments")
+            )
         ):
             patch_vary_headers(response, ["Authorization", "Modora-Workspace"])
         elif is_credential_management_path(request.path) or is_webhook_path(request.path):
@@ -80,7 +89,13 @@ def is_identity_browser_path(path):
         or is_webhook_path(path)
         or is_catalog_path(path)
         or is_public_booking_path(path)
+        or is_public_orders_path(path)
         or is_customers_path(path)
+        or is_crm_path(path)
+        or is_billing_path(path)
+        or is_payments_path(path)
+        or is_orders_path(path)
+        or is_legal_path(path)
         or is_onboarding_path(path)
     )
 
@@ -110,12 +125,16 @@ def is_catalog_path(path):
         or path.startswith("/v1/profile/")
         or path == "/v1/locations"
         or path.startswith("/v1/locations/")
+        or path == "/v1/resources"
+        or path.startswith("/v1/resources/")
         or path == "/v1/services"
         or path.startswith("/v1/services/")
         or path == "/v1/providers"
         or path.startswith("/v1/providers/")
         or path == "/v1/provider_assignments"
         or path.startswith("/v1/provider_assignments/")
+        or path == "/v1/department_provider_assignments"
+        or path.startswith("/v1/department_provider_assignments/")
         or path.startswith("/v1/schedules/")
         or path.startswith("/v1/schedule_exceptions/")
         or path == "/v1/booking_policy"
@@ -123,12 +142,23 @@ def is_catalog_path(path):
         or path
         in (
             "/v1/appointment_offerings",
+            "/v1/schedule_coordination",
+            "/v1/room_coordination",
+            "/v1/appointment_waitlist",
+            "/v1/cross_workspace_free_busy",
             "/v1/appointment_availability",
             "/v1/appointment_calendar",
             "/v1/workspace_metrics",
         )
+        or path == "/v1/free_busy_grants"
+        or path.startswith("/v1/appointment_waitlist/")
+        or path.startswith("/v1/free_busy_grants/")
         or path == "/v1/appointments"
         or path.startswith("/v1/appointments/")
+        or path == "/v1/occurrences"
+        or path.startswith("/v1/occurrences/")
+        or path == "/v1/capacity_bookings"
+        or path.startswith("/v1/capacity_bookings/")
     )
 
 
@@ -140,6 +170,67 @@ def is_customers_path(path):
     )
 
 
+def is_crm_path(path):
+    return (
+        path == "/v1/leads"
+        or path.startswith("/v1/leads/")
+        or path == "/v1/lead_assignees"
+        or path == "/v1/deals"
+        or path.startswith("/v1/deals/")
+        or path == "/v1/follow_ups"
+        or path.startswith("/v1/follow_ups/")
+        or path == "/v1/pipeline"
+    )
+
+
+def is_billing_path(path):
+    return path == "/v1/billing_records" or path.startswith("/v1/billing_records/")
+
+
+def is_payments_path(path):
+    return (
+        path == "/v1/payment_gateways"
+        or path.startswith("/v1/payment_gateways/")
+        or path.startswith("/v1/payments/")
+    )
+
+
+def is_orders_path(path):
+    return (
+        path == "/v1/menu_items"
+        or path.startswith("/v1/menu_items/")
+        or path == "/v1/orders"
+        or path.startswith("/v1/orders/")
+    )
+
+
+def is_legal_path(path):
+    return (
+        path == "/v1/cases"
+        or path.startswith("/v1/cases/")
+        or path == "/v1/case_tasks"
+        or path.startswith("/v1/case_tasks/")
+    )
+
+
+def is_public_orders_path(path):
+    segments = path.split("/")
+    if (
+        len(segments) == 6
+        and segments[:4] == ["", "v1", "public", "profiles"]
+        and bool(segments[4])
+        and segments[5] in ("menu", "orders")
+    ):
+        return True
+    return (
+        len(segments) == 7
+        and segments[:4] == ["", "v1", "public", "profiles"]
+        and bool(segments[4])
+        and segments[5] == "orders"
+        and bool(segments[6])
+    )
+
+
 def is_onboarding_path(path):
     return path in ("/v1/onboarding", "/v1/onboarding/confirm")
 
@@ -148,10 +239,13 @@ def is_workspace_path(path):
     return path in (
         "/v1/workspaces",
         "/v1/workspaces/owned",
+        "/v1/workspaces/accessible",
         "/v1/workspaces/current",
         "/v1/workspace_plan_access",
         "/v1/workspace_audit_entries",
         "/v1/workspace_support_access/inspect",
+    ) or path.startswith(
+        ("/v1/memberships", "/v1/staff_invitations", "/v1/branches", "/v1/departments")
     )
 
 
@@ -241,7 +335,15 @@ def permitted(request):
         and not is_webhook_path(request.path)
         and not is_catalog_path(request.path)
         and not is_customers_path(request.path)
+        and not is_crm_path(request.path)
+        and not is_billing_path(request.path)
+        and not is_payments_path(request.path)
+        and not is_orders_path(request.path)
+        and not is_legal_path(request.path)
         and not is_onboarding_path(request.path)
+        and not request.path.startswith(
+            ("/v1/memberships", "/v1/staff_invitations", "/v1/branches", "/v1/departments")
+        )
     ):
         return False
     origin = settings.REGISTRATION_ORIGIN
@@ -263,7 +365,13 @@ def permitted(request):
             or is_webhook_path(request.path)
             or is_catalog_path(request.path)
             or is_customers_path(request.path)
+            or is_crm_path(request.path)
+            or is_billing_path(request.path)
+            or is_payments_path(request.path)
+            or is_orders_path(request.path)
+            or is_legal_path(request.path)
             or is_onboarding_path(request.path)
+            or request.path.startswith(("/v1/memberships/", "/v1/branches/", "/v1/departments/"))
         )
     ):
         return supplied == origin

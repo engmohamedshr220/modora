@@ -6,7 +6,7 @@ from apps.booking.application.authority import (
     BookingNotFound,
     BookingSession,
 )
-from apps.booking.application.metrics import METRICS_READ_PERMISSION, OnboardingMetricsService
+from apps.booking.application.metrics import METRICS_CREDENTIAL_SCOPE, OnboardingMetricsService
 from apps.booking.bootstrap import _booking_authority
 from apps.catalog.api.provider_views import (
     _authenticate_bearer,
@@ -53,7 +53,7 @@ def workspace_metrics_endpoint(request):
     if request.headers.get("Authorization") is not None:
         credential, rejected = _authenticate_bearer(
             request,
-            required_scope=METRICS_READ_PERMISSION,
+            required_scope=METRICS_CREDENTIAL_SCOPE,
             problem_fn=metrics_problem,
         )
         if rejected is not None:

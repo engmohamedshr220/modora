@@ -86,6 +86,12 @@ async function fixture(page: Page) {
         },
       });
     }
+    if (url.pathname === "/v1/capacity_bookings") {
+      return route.fulfill({
+        status: 403,
+        json: { code: "entitlement_required" },
+      });
+    }
     return route.fulfill({ json: { results: [], next: null, previous: null } });
   });
   return state;

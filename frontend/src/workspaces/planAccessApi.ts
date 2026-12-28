@@ -3,7 +3,12 @@ export type PlanUsageStatus =
 
 export interface PlanModuleAccess {
   module_code:
-    "professional_profile" | "service_catalog" | "appointment_booking";
+    | "professional_profile"
+    | "service_catalog"
+    | "appointment_booking"
+    | "resource_management"
+    | "capacity_booking"
+    | "crm";
   label: { en: string; ar: string };
   is_enabled: boolean;
   unit_limit: number | null;

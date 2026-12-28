@@ -26,7 +26,7 @@ from apps.catalog.application.publishing import published_profile_workspace_id
 from apps.integrations.application.events import record_event
 from apps.integrations.application.idempotency import IdempotencyOutcome, IdempotencyScope
 from apps.workspaces.application.entitlements import require_module_access
-from apps.workspaces.application.permissions import lock_workspace
+from apps.workspaces.application.permissions import lock_workspace, scope_allows_target
 from apps.workspaces.domain.entitlements import APPOINTMENT_BOOKING
 from apps.workspaces.domain.permissions import WRITE_APPOINTMENTS
 
@@ -55,6 +55,7 @@ def _record_cancelled_event(appointment, previous_status, request_id, actor_type
                     "service_id",
                     "provider_id",
                     "location_id",
+                    "resource_ids",
                     "starts_at",
                     "ends_at",
                     "status",
@@ -102,18 +103,23 @@ class CancellationService:
         self.authority.authorize(actor, workspace_id, WRITE_APPOINTMENTS, write=True)
         with transaction.atomic():
             self.locks.set_timeout()
-            actor_type, actor_id = self.authority.authorize(
+            actor_type, actor_id, auth_scope = self.authority.authorize_scoped(
                 actor, workspace_id, WRITE_APPOINTMENTS, write=True, lock=True
             )
             require_module_access(workspace_id, APPOINTMENT_BOOKING)
 
             def _apply():
                 appointment = (
-                    Appointment.objects.select_for_update()
+                    Appointment.objects.select_related("location")
+                    .select_for_update(of=("self",))
                     .filter(workspace_id=workspace_id, pk=appointment_id)
                     .first()
                 )
-                if appointment is None:
+                if appointment is None or not scope_allows_target(
+                    auth_scope,
+                    branch_id=appointment.location.branch_id,
+                    department_id=appointment.location.department_id,
+                ):
                     raise BookingNotFound
                 return _apply_cancel(
                     appointment,

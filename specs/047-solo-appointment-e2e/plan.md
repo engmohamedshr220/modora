@@ -8,4 +8,13 @@
 
 ## Gate
 
-Live full-stack execution is explicitly gated on Docker Desktop availability in the operator environment.
+Run with local Docker Compose, Node.js 24 and Playwright Chromium installed.
+
+```sh
+python3 scripts/verify-registration-local.py --solo-appointment
+```
+
+The verifier starts a disposable stack with Mailpit, creates a fresh workspace
+through Chromium, and verifies signed Celery deliveries against an HTTP receiver
+bound to loopback inside the worker container. It checks the external Bearer API
+and delivery history before removing the Compose stack and database volume.

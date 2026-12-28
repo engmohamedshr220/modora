@@ -12,11 +12,24 @@ from apps.workspaces.application.waitlist import (
 )
 from apps.workspaces.domain.waitlist import (
     OFFERINGS,
+    Offering,
     WaitlistValidationError,
     build_waitlist_fingerprint,
     normalize_email,
     validate_waitlist_submission,
 )
+
+_FUTURE_OFFERING = Offering(
+    slug="future_module",
+    status="coming_soon",
+    name_en="Future Module",
+    name_ar="وحدة مستقبلية",
+    description_en="Upcoming capability.",
+    description_ar="قدرة قادمة.",
+    phase="P14",
+)
+_TEST_OFFERINGS = (*OFFERINGS, _FUTURE_OFFERING)
+_TEST_OFFERINGS_BY_SLUG = {item.slug: item for item in _TEST_OFFERINGS}
 
 
 class _DenyRateLimiter:
@@ -24,9 +37,18 @@ class _DenyRateLimiter:
         return False, 42
 
 
-def test_only_solo_appointments_is_available() -> None:
+def test_all_implemented_modules_are_available() -> None:
     available = [item.slug for item in OFFERINGS if item.status == "available"]
-    assert available == ["solo_appointments"]
+    assert available == [
+        "solo_appointments",
+        "team_scheduling",
+        "resources",
+        "capacity",
+        "crm",
+        "payments",
+        "orders",
+        "legal",
+    ]
     for item in OFFERINGS:
         assert item.waitlist_enabled is (item.status == "coming_soon")
 
@@ -80,13 +102,14 @@ def test_fingerprint_is_deterministic_after_normalization() -> None:
     req = validate_waitlist_submission(
         email="  User@Example.com ",
         locale="ar",
-        offering_slug="CRM",
+        offering_slug="FUTURE_MODULE",
         consent=True,
+        offerings_by_slug=_TEST_OFFERINGS_BY_SLUG,
     )
     assert req.email == "user@example.com"
     assert req.locale == "ar"
-    assert req.offering_slug == "crm"
-    assert req.fingerprint == build_waitlist_fingerprint("user@example.com", "crm")
+    assert req.offering_slug == "future_module"
+    assert req.fingerprint == build_waitlist_fingerprint("user@example.com", "future_module")
 
 
 def test_get_public_offerings_contract() -> None:
@@ -97,20 +120,25 @@ def test_get_public_offerings_contract() -> None:
     assert response.status_code == 200
     assert response["Modora-Request-Id"]
     offerings = response.data["offerings"]
+    assert len(offerings) == 8
     assert offerings[0]["slug"] == "solo_appointments"
-    assert offerings[0]["status"] == "available"
-    assert offerings[0]["waitlist_enabled"] is False
+    assert all(
+        item["status"] == "available" and item["waitlist_enabled"] is False for item in offerings
+    )
 
 
 def test_post_waitlist_creates_and_deduplicates() -> None:
-    service = WaitlistService(repository=InMemoryWaitlistRepository())
+    service = WaitlistService(
+        repository=InMemoryWaitlistRepository(),
+        offerings=_TEST_OFFERINGS,
+    )
     view = PublicWaitlistView.as_view(service=service)
     factory = APIRequestFactory()
 
     payload = {
         "email": "Owner@Example.com",
         "locale": "en",
-        "offering_slug": "team_scheduling",
+        "offering_slug": "future_module",
         "consent": True,
     }
     first = view(factory.post("/v1/public/waitlist", payload, format="json"))

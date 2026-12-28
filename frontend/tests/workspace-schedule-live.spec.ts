@@ -615,4 +615,74 @@ test("records an appointment from the dashboard and races an API request for ano
   const winner = throughForm.status() === 201 ? formBody : throughApi.body;
   expect(winner).toMatchObject({ starts_at: competingSlot.starts_at });
   await expectDetail(winner);
+
+  const calendar = page.getByTestId("appointment-calendar-details");
+  await calendar.locator("summary").click();
+  const bookingDate = createdBody.starts_at.slice(0, 10);
+  await calendar.getByTestId("calendar-from").fill(bookingDate);
+  const nextDay = new Date(`${bookingDate}T00:00:00Z`);
+  nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+  await calendar
+    .getByTestId("calendar-to")
+    .fill(nextDay.toISOString().slice(0, 10));
+  await calendar.getByRole("button", { name: "Load calendar" }).click();
+  const booking = calendar.getByTestId(`calendar-item-${createdBody.id}`);
+  await booking.getByRole("button", { name: "Check in", exact: true }).click();
+  await booking.getByRole("button", { name: "Complete", exact: true }).click();
+  await expect(booking.getByText(/^Completed/)).toBeVisible();
+
+  const releaseData = await page.evaluate(
+    async ({ workspaceId, date }) => {
+      async function read(path: string) {
+        const response = await fetch(path, {
+          headers: { "Modora-Workspace": workspaceId },
+        });
+        if (!response.ok)
+          throw new Error(`${path} returned ${response.status}`);
+        return response.json();
+      }
+      const [metrics, summary, plan, audit, offerings] = await Promise.all([
+        read("/v1/workspace_metrics"),
+        read(`/v1/appointments/daily_summary?date=${date}`),
+        read("/v1/workspace_plan_access"),
+        read("/v1/workspace_audit_entries"),
+        read("/v1/public/offerings"),
+      ]);
+      const waitlist = await fetch("/v1/public/waitlist", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: "stage-waitlist@example.invalid",
+          offering_slug: "capacity",
+          locale: "en",
+          consent: true,
+        }),
+      });
+      return {
+        metrics,
+        summary,
+        plan,
+        audit,
+        offerings,
+        waitlist: waitlist.status,
+      };
+    },
+    { workspaceId: workspace, date: firstSlot.local_starts_at.slice(0, 10) },
+  );
+  expect(releaseData.summary.appointments).toContainEqual(
+    expect.objectContaining({ id: createdBody.id, status: "completed" }),
+  );
+  expect(releaseData.metrics).toMatchObject({
+    workspace_id: workspace,
+    counts: { completed_appointments: 1 },
+    funnel_completed: {
+      first_appointment_created: true,
+      first_appointment_completed: true,
+    },
+  });
+  expect(JSON.stringify(releaseData.metrics)).not.toContain(createdBody.id);
+  expect(releaseData.plan.workspace_id).toBe(workspace);
+  expect(Array.isArray(releaseData.audit.results)).toBe(true);
+  expect(releaseData.offerings.offerings.length).toBeGreaterThan(0);
+  expect(releaseData.waitlist).toBe(201);
 });

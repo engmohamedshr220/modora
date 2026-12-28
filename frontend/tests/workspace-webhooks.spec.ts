@@ -1,7 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
-import type {
-  WebhookEndpoint,
-  WebhookEventType,
+import {
+  type WebhookEndpoint,
+  type WebhookEventType,
+  webhookEventName,
+  webhookEventTypes,
 } from "../src/workspaces/webhookApi";
 
 const workspace = {
@@ -23,6 +25,40 @@ const session = {
 
 const base = "/v1/webhook_endpoints";
 const secret = (generation: number) => "whsec_" + String(generation).repeat(43);
+
+test("deal and pipeline webhook choices are bilingual", async ({ page }) => {
+  await fixture(page);
+  await page.goto("/account/workspace");
+  const section = page.locator("section.workspace-webhooks");
+  for (const event of [
+    "deal.created",
+    "deal.stage_changed",
+    "pipeline.updated",
+    "follow_up.created",
+    "follow_up.updated",
+    "follow_up.completed",
+    "follow_up.cancelled",
+  ] as const) {
+    expect(webhookEventTypes).toContain(event);
+    await expect(
+      section.getByLabel(webhookEventName("en", event)),
+    ).toBeVisible();
+  }
+  await page.getByRole("button", { name: "العربية", exact: true }).click();
+  for (const event of [
+    "deal.created",
+    "deal.stage_changed",
+    "pipeline.updated",
+    "follow_up.created",
+    "follow_up.updated",
+    "follow_up.completed",
+    "follow_up.cancelled",
+  ] as const) {
+    await expect(
+      section.getByLabel(webhookEventName("ar", event)),
+    ).toBeVisible();
+  }
+});
 
 async function fixture(page: Page) {
   const rows: WebhookEndpoint[] = [];

@@ -27,7 +27,10 @@ def main():
     parser.add_argument("--sessions", action="store_true")
     parser.add_argument("--recovery", action="store_true")
     parser.add_argument("--workspace", action="store_true")
+    parser.add_argument("--solo-appointment", action="store_true")
     args = parser.parse_args()
+    if args.solo_appointment and (args.workspace or args.sessions or args.recovery):
+        parser.error("--solo-appointment runs its own registration and workspace walkthrough")
     docker, _, env = local_engine()
     node = shutil.which("node")
     require(node, "Node is required")
@@ -55,12 +58,21 @@ def main():
         envfile.write_text("".join(f"{key}={value}\n" for key, value in values.items()))
         envfile.chmod(0o600)
         overlay = directory / "owner.yaml"
+        services = ""
+        for name in ("postgres", "redis", "migrate", "web", "worker", "beat", "mailpit"):
+            services += f"  {name}:\n    labels:\n      modora.owner: {owner}\n"
+            if args.solo_appointment and name in {"web", "worker"}:
+                services += (
+                    '    environment:\n      WEBHOOK_ALLOW_LOOPBACK_HTTP: "1"\n'
+                    "      WEBHOOK_SIGNING_SECRET_KEY: ${WEBHOOK_SIGNING_SECRET_KEY:?}\n"
+                )
+        if args.solo_appointment:
+            with envfile.open("a") as output:
+                webhook_key = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()
+                output.write(f"WEBHOOK_SIGNING_SECRET_KEY={webhook_key}\n")
         overlay.write_text(
             "services:\n"
-            + "".join(
-                f"  {name}:\n    labels:\n      modora.owner: {owner}\n"
-                for name in ("postgres", "redis", "migrate", "web", "worker", "mailpit")
-            )
+            + services
             + f"networks:\n  default:\n    labels:\n      modora.owner: {owner}\n"
             + f"volumes:\n  postgres_data:\n    labels:\n      modora.owner: {owner}\n"
         )
@@ -120,18 +132,22 @@ def main():
             browser_env.pop("MODORA_LIVE_WORKSPACE", None)
             if args.workspace:
                 browser_env["MODORA_LIVE_WORKSPACE"] = "1"
-            vite_process = subprocess.Popen(  # noqa: S603
-                [node, "node_modules/vite/bin/vite.js", "--port", str(vite)],
-                cwd=ROOT / "frontend",
-                env=browser_env,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
+            browser_env["MODORA_LIVE_SOLO_APPOINTMENT"] = str(int(args.solo_appointment))
+            vite_log = directory / "vite.log"
+            with vite_log.open("wb") as log:
+                vite_process = subprocess.Popen(  # noqa: S603
+                    [node, "node_modules/vite/bin/vite.js", "--port", str(vite)],
+                    cwd=ROOT / "frontend",
+                    env=browser_env,
+                    stdout=log,
+                    stderr=subprocess.STDOUT,
+                )
             import urllib.error
             import urllib.request
 
             for _ in range(60):
-                require(vite_process.poll() is None, "Vite stopped")
+                if vite_process.poll() is not None:
+                    raise ValueError(f"Vite stopped: {vite_log.read_text()[-1200:]}")
                 try:
                     urllib.request.urlopen(origin, timeout=1).close()  # noqa: S310
                     break
@@ -145,7 +161,7 @@ def main():
                 env=browser_env,
                 capture_output=True,
                 text=True,
-                timeout=480 if args.recovery or args.workspace else 240,
+                timeout=480 if args.recovery or args.workspace or args.solo_appointment else 240,
                 check=False,
             )
             if result.returncode != 0:
@@ -162,6 +178,7 @@ def main():
                     f"Live walkthrough failed ({reason}, exit {result.returncode}, {markers[:8]}): {result.stdout.strip()}"
                 )
             print(result.stdout.strip(), flush=True)
+            expected_accounts = 1 if args.solo_appointment else 6
             counts = run(
                 [
                     *compose,
@@ -175,13 +192,15 @@ def main():
                     "from apps.identity.models import PlatformAccount, PlatformSession; "
                     "from django.contrib.sessions.models import Session; "
                     "from django.contrib.auth import get_user_model; "
-                    "assert PlatformAccount.objects.count() == 6; "
-                    "assert get_user_model().objects.count() == 6; assert Session.objects.count() == 0; "
+                    f"assert PlatformAccount.objects.count() == {expected_accounts}; "
+                    f"assert get_user_model().objects.count() == {expected_accounts}; assert Session.objects.count() == 0; "
                     "assert PlatformSession.objects.count() == 0; "
                     "from apps.workspaces.models import Workspace, Membership, ProvisioningReceipt; "
                     "from apps.integrations.models import Event; "
                     + (
-                        "assert Workspace.objects.count() == 2; "
+                        "assert Workspace.objects.count() == 1; "
+                        if args.solo_appointment
+                        else "assert Workspace.objects.count() == 2; "
                         "assert Membership.objects.filter(role='owner',status='active',user_id=__import__('django').db.models.F('workspace__owner_id')).count() == 2; "
                         "assert Event.objects.filter(type='workspace.created',actor_id=__import__('django').db.models.F('workspace__membership__id')).count() == 2; "
                         "assert ProvisioningReceipt.objects.filter(account_id=__import__('django').db.models.F('workspace__owner_id')).count() == 2; "
@@ -197,7 +216,10 @@ def main():
                 env=env,
             )
             require(not counts.strip(), "Unexpected count output")
-            print("Verified accounts: 6; credentials: 6; sessions: 0.", flush=True)
+            print(
+                f"Verified accounts: {expected_accounts}; credentials: {expected_accounts}; sessions: 0.",
+                flush=True,
+            )
             if args.workspace:
                 print(
                     "Verified workspaces: 2; creation events: 2; update events: 4; receipts: 2.",

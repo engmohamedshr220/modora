@@ -4,6 +4,7 @@ from uuid import UUID
 from apps.catalog.application.ports import ProviderValidation
 from apps.catalog.application.providers import _paginate_queryset
 from apps.catalog.models import ProviderAssignment, Service
+from apps.workspaces.application.permissions import scope_location_filter
 from modora.api.pagination import SignedCursorCodec
 
 _OFFERING_CURSOR = SignedCursorCodec("catalog.appointment_offerings.cursor")
@@ -37,18 +38,24 @@ def _eligible_assignments(workspace_id):
     )
 
 
-def get_appointment_offering(workspace_id, service_id, provider_id, location_id, *, public=False):
+def get_appointment_offering(
+    workspace_id, service_id, provider_id, location_id, *, public=False, scope=None
+):
     eligible = _eligible_assignments(workspace_id).filter(
         service_id=service_id, provider_id=provider_id, location_id=location_id
     )
     if public:
         eligible = eligible.filter(service__is_public=True, location__is_public=True)
+    elif scope is not None:
+        eligible = eligible.filter(scope_location_filter(scope, prefix="location__"))
     row = eligible.values_list("service__duration_minutes", "location__time_zone").first()
     return AppointmentOffering(service_id, provider_id, location_id, *row) if row else None
 
 
-def list_appointment_offerings(workspace_id, cursor):
+def list_appointment_offerings(workspace_id, cursor, *, scope=None):
     eligible = _eligible_assignments(workspace_id).select_related("service", "provider", "location")
+    if scope is not None:
+        eligible = eligible.filter(scope_location_filter(scope, prefix="location__"))
     try:
         rows, next_cursor, previous_cursor = _paginate_queryset(
             eligible, _OFFERING_CURSOR, workspace_id, 25, cursor

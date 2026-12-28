@@ -32,11 +32,17 @@ services:
   worker:
     labels:
       modora.owner: ${MODORA_OWNER:?}
+  beat:
+    labels:
+      modora.owner: ${MODORA_OWNER:?}
 networks:
   default:
     labels:
       modora.owner: ${MODORA_OWNER:?}
 volumes:
   postgres_data:
+    labels:
+      modora.owner: ${MODORA_OWNER:?}
+  legal_documents:
     labels:
       modora.owner: ${MODORA_OWNER:?}

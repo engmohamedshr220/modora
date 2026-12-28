@@ -25,6 +25,11 @@ INSTALLED_APPS = [
     "apps.catalog.apps.CatalogConfig",
     "apps.booking.apps.BookingConfig",
     "apps.customers.apps.CustomersConfig",
+    "apps.crm.apps.CrmConfig",
+    "apps.billing.apps.BillingConfig",
+    "apps.payments.apps.PaymentsConfig",
+    "apps.orders.apps.OrdersConfig",
+    "apps.legal.apps.LegalConfig",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -69,6 +74,8 @@ CELERY_IMPORTS = (
     "apps.identity.tasks",
     "apps.integrations.tasks",
     "apps.booking.tasks",
+    "apps.workspaces.tasks",
+    "apps.payments.tasks",
 )
 CELERY_TASK_ALWAYS_EAGER = False
 CELERY_TASK_PUBLISH_RETRY = False
@@ -155,6 +162,11 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": 15.0,
         "options": {"expires": 14},
     },
+    "booking-capacity-hold-expiry-sweep": {
+        "task": "booking.sweep_expired_capacity_holds",
+        "schedule": 30.0,
+        "options": {"expires": 28},
+    },
     "identity-session-cleanup": {
         "task": "identity.purge_platform_sessions",
         "schedule": 3600.0,
@@ -180,6 +192,21 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": 30.0,
         "options": {"expires": 28},
     },
+    "workspaces-staff-invitation-sweep": {
+        "task": "workspaces.sweep_staff_invitations",
+        "schedule": 30.0,
+        "options": {"expires": 28},
+    },
+    "payments-reconcile-unknown-sweep": {
+        "task": "payments.reconcile_unknown_payments",
+        "schedule": 60.0,
+        "options": {"expires": 55},
+    },
+    "payments-reconcile-refunds-sweep": {
+        "task": "payments.reconcile_unknown_refunds",
+        "schedule": 60.0,
+        "options": {"expires": 55},
+    },
 }
 # Django's development server and request error logger include request paths.
 # Registration accepts secrets only in bodies; suppress these logs as well.
@@ -201,6 +228,24 @@ WORKSPACE_SETTINGS_LIMITS = {"account_workspace": (30, 60), "source": (120, 60)}
 
 WORKSPACE_ONBOARDING_RATE_NAMESPACE = "modora:workspaces:onboarding:v1"
 WORKSPACE_ONBOARDING_LIMITS = {"account_workspace": (30, 60), "source": (120, 60)}
+
+WORKSPACE_STAFF_RATE_NAMESPACE = "modora:workspaces:staff:v1"
+WORKSPACE_STAFF_LIMITS = {
+    "accessible": (("account", 60, 60), ("source", 120, 60)),
+    "list": (("account_workspace", 60, 60), ("source", 120, 60)),
+    "invite": (("account_workspace", 10, 60), ("workspace", 30, 3600), ("source", 30, 60)),
+    "write": (("account_workspace", 30, 60), ("source", 60, 60)),
+    "revoke": (("account_workspace", 30, 60), ("source", 60, 60)),
+    "accept": (("account", 10, 900), ("source", 20, 900)),
+}
+STAFF_INVITATION_LIFETIME_DAYS = 7
+STAFF_INVITATION_TOKEN_KEY = os.environ.get("STAFF_INVITATION_TOKEN_KEY", "")
+
+WORKSPACE_ORG_RATE_NAMESPACE = "modora:workspaces:org:v1"
+WORKSPACE_ORG_LIMITS = {
+    "read": (("account_workspace", 60, 60), ("source", 120, 60)),
+    "write": (("account_workspace", 30, 60), ("source", 60, 60)),
+}
 
 IDEMPOTENCY_RETENTION_HOURS = 24
 
@@ -255,6 +300,12 @@ CATALOG_PROVIDER_LIMITS = {
     "write": (("account_workspace", 30, 60), ("source", 60, 60)),
 }
 
+CATALOG_RESOURCE_RATE_NAMESPACE = "modora:catalog:resources:v1"
+CATALOG_RESOURCE_LIMITS = {
+    "read": (("account_workspace", 60, 60), ("source", 120, 60)),
+    "write": (("account_workspace", 30, 60), ("source", 60, 60)),
+}
+
 CATALOG_PUBLIC_PROFILE_RATE_NAMESPACE = "modora:catalog:public_profile:v1"
 CATALOG_PUBLIC_PROFILE_LIMITS = {
     "read": (("source", 120, 60),),
@@ -266,8 +317,58 @@ CUSTOMERS_LIMITS = {
     "write": (("account_workspace", 30, 60), ("source", 60, 60)),
 }
 
+CRM_RATE_NAMESPACE = "modora:crm:leads:v1"
+CRM_LIMITS = {
+    "read": (("workspace", 240, 60), ("caller", 120, 60), ("source", 300, 60)),
+    "write": (("workspace", 120, 60), ("caller", 30, 60), ("source", 120, 60)),
+}
+
+BILLING_RATE_NAMESPACE = "modora:billing:v1"
+BILLING_LIMITS = {
+    "read": (("workspace", 240, 60), ("caller", 120, 60), ("source", 300, 60)),
+    "write": (("workspace", 120, 60), ("caller", 30, 60), ("source", 120, 60)),
+}
+
+PAYMENTS_RATE_NAMESPACE = "modora:payments:v1"
+PAYMENT_WEBHOOK_RATE_NAMESPACE = "modora:payments:webhooks:v1"
+PAYMENTS_SANDBOX_ENABLED = os.environ.get("MODORA_PAYMENTS_SANDBOX_ENABLED") == "1"
+PAYMENT_GATEWAY_SECRET_KEY = os.environ.get("PAYMENT_GATEWAY_SECRET_KEY", "")
+PAYMENTS_TIMEOUT_UNKNOWN_SECONDS = int(os.environ.get("PAYMENTS_TIMEOUT_UNKNOWN_SECONDS", "900"))
+PAYMENTS_LIMITS = {
+    "read": (("workspace", 240, 60), ("caller", 120, 60), ("source", 300, 60)),
+    "config": (("workspace", 60, 60), ("caller", 20, 60), ("source", 60, 60)),
+    "checkout": (("workspace", 120, 60), ("caller", 30, 60), ("source", 120, 60)),
+    "reconcile": (("workspace", 60, 60), ("caller", 20, 60), ("source", 60, 60)),
+    "refund": (("workspace", 60, 60), ("caller", 20, 60), ("source", 60, 60)),
+    "webhook": (("source", 120, 60), ("config", 120, 60)),
+}
+
 
 PUBLIC_BOOKING_LIMITS = {
     "read": (("source", 120, 60),),
     "write": (("source", 20, 60),),
 }
+
+ORDERS_RATE_NAMESPACE = "modora:orders:v1"
+PUBLIC_ORDERS_RATE_NAMESPACE = "modora:orders:public:v1"
+ORDERS_LIMITS = {
+    "read": (("workspace", 240, 60), ("caller", 120, 60), ("source", 300, 60)),
+    "write": (("workspace", 120, 60), ("caller", 30, 60), ("source", 120, 60)),
+}
+PUBLIC_ORDERS_LIMITS = {
+    "read": (("source", 120, 60),),
+    "write": (("source", 20, 60),),
+}
+
+LEGAL_RATE_NAMESPACE = "modora:legal:v1"
+LEGAL_LIMITS = {
+    "read": (("workspace", 240, 60), ("caller", 120, 60), ("source", 300, 60)),
+    "write": (("workspace", 120, 60), ("caller", 30, 60), ("source", 120, 60)),
+    "upload": (("workspace", 60, 60), ("caller", 20, 60), ("source", 60, 60)),
+    "download": (("workspace", 120, 60), ("caller", 60, 60), ("source", 120, 60)),
+}
+LEGAL_DOCUMENT_STORAGE_ROOT = os.environ.get(
+    "LEGAL_DOCUMENT_STORAGE_ROOT", "/var/lib/modora/legal-documents"
+)
+LEGAL_DOCUMENT_ENCRYPTION_KEY = os.environ.get("LEGAL_DOCUMENT_ENCRYPTION_KEY", "")
+LEGAL_DOCUMENT_MAX_BYTES = 5 * 1024 * 1024

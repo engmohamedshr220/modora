@@ -8,6 +8,7 @@ export type ReservationIntent = {
   location_id: string;
   customer_id: string;
   starts_at: string;
+  resource_ids?: string[];
 };
 
 export type RecordedAppointment = ReservationIntent & {
@@ -29,6 +30,16 @@ export async function reserveAppointment(
   signal: AbortSignal,
 ): Promise<RecordedAppointment> {
   const csrf = await csrfToken(locale);
+  const body: ReservationIntent = {
+    service_id: intent.service_id,
+    provider_id: intent.provider_id,
+    location_id: intent.location_id,
+    customer_id: intent.customer_id,
+    starts_at: intent.starts_at,
+    ...(intent.resource_ids && intent.resource_ids.length > 0
+      ? { resource_ids: [...intent.resource_ids].sort() }
+      : {}),
+  };
   const { data, etag } = await requestCatalog(
     "/v1/appointments",
     locale,
@@ -41,7 +52,7 @@ export async function reserveAppointment(
         "X-CSRFToken": csrf,
         "Idempotency-Key": key,
       },
-      body: JSON.stringify(intent),
+      body: JSON.stringify(body),
     },
   );
   const appointment = data as RecordedAppointment | null;
@@ -58,7 +69,12 @@ export async function reserveAppointment(
     appointment.provider_id !== intent.provider_id ||
     appointment.location_id !== intent.location_id ||
     appointment.customer_id !== intent.customer_id ||
-    appointment.starts_at !== intent.starts_at
+    appointment.starts_at !== intent.starts_at ||
+    (appointment.resource_ids !== undefined &&
+      (!Array.isArray(appointment.resource_ids) ||
+        !appointment.resource_ids.every(
+          (id) => typeof id === "string" && uuid.test(id),
+        )))
   )
     throw new CatalogError("transport_error");
   return appointment;

@@ -12,7 +12,10 @@ from apps.workspaces.application.entitlements import require_module_access, requ
 from apps.workspaces.application.ports import EntitlementRequired, PlanLimitReached, Unavailable
 from apps.workspaces.domain.entitlements import (
     APPOINTMENT_BOOKING,
+    CAPACITY_BOOKING,
+    CRM,
     PROFESSIONAL_PROFILE,
+    RESOURCE_MANAGEMENT,
     SERVICE_CATALOG,
 )
 from apps.workspaces.models import Workspace, WorkspaceEntitlement
@@ -34,6 +37,9 @@ class EntitlementTests(TestCase):
             (SERVICE_CATALOG, -1),
             (PROFESSIONAL_PROFILE, 0),
             (APPOINTMENT_BOOKING, 0),
+            (RESOURCE_MANAGEMENT, 0),
+            (CAPACITY_BOOKING, 0),
+            (CRM, 0),
             ("unknown", None),
             (SERVICE_CATALOG, 3),
         ]:
@@ -100,6 +106,24 @@ class EntitlementTests(TestCase):
             require_module_access(self.workspace, APPOINTMENT_BOOKING)
         with self.assertRaises(CommandError):
             call_command("grant_appointment_booking", str(uuid4()), stdout=StringIO())
+
+    def test_grant_resource_management_command(self):
+        with self.assertRaises(EntitlementRequired):
+            require_module_access(self.workspace, RESOURCE_MANAGEMENT)
+        for _attempt in range(2):
+            call_command("grant_resource_management", self.workspace, stdout=StringIO())
+            require_module_access(self.workspace, RESOURCE_MANAGEMENT)
+        with self.assertRaises(CommandError):
+            call_command("grant_resource_management", str(uuid4()), stdout=StringIO())
+
+    def test_grant_capacity_booking_command(self):
+        with self.assertRaises(EntitlementRequired):
+            require_module_access(self.workspace, CAPACITY_BOOKING)
+        for _attempt in range(2):
+            call_command("grant_capacity_booking", self.workspace, stdout=StringIO())
+            require_module_access(self.workspace, CAPACITY_BOOKING)
+        with self.assertRaises(CommandError):
+            call_command("grant_capacity_booking", str(uuid4()), stdout=StringIO())
 
     def test_capacity(self):
         count = Mock(return_value=2)

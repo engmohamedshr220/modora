@@ -375,7 +375,12 @@ class AuditUpgradeTests(TransactionTestCase):
             ]
             restore_latest_schema()
             for (_, _, model, row), snapshot in zip(records, snapshots, strict=True):
-                self.assertEqual(model.objects.values().get(pk=row.pk), snapshot)
+                current = model.objects.values().get(pk=row.pk)
+                self.assertEqual({k: current[k] for k in snapshot}, snapshot)
+                if model is Membership:
+                    self.assertIsNone(current["revoked_at"])
+                    self.assertIsNone(current["branch_id"])
+                    self.assertIsNone(current["department_id"])
             self.assertFalse(WorkspaceAuditEntry.objects.exists())
 
             token, digest = session_service().tokens.create()

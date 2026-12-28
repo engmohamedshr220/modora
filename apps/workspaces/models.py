@@ -26,12 +26,101 @@ class Workspace(models.Model):
         return str(self.pk)
 
 
+class Branch(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    workspace = models.ForeignKey(Workspace, on_delete=models.PROTECT, related_name="branches")
+    name = models.JSONField()
+    code = models.CharField(max_length=32)
+    status = models.CharField(max_length=16, default="active")
+    version = models.PositiveIntegerField(default=1)
+    created_at = models.DateTimeField()
+    updated_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["workspace", "code"], name="ws_branch_unique_code"),
+            models.CheckConstraint(
+                condition=models.Q(status__in=["active", "archived"]),
+                name="ws_branch_valid_status",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(version__gte=1),
+                name="ws_branch_positive_version",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(updated_at__gte=models.F("created_at")),
+                name="ws_branch_valid_timestamps",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["workspace", "created_at", "id"],
+                name="ws_branch_ws_order_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return str(self.pk)
+
+
+class Department(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    workspace = models.ForeignKey(Workspace, on_delete=models.PROTECT, related_name="departments")
+    branch = models.ForeignKey(Branch, on_delete=models.PROTECT, related_name="departments")
+    name = models.JSONField()
+    code = models.CharField(max_length=32)
+    status = models.CharField(max_length=16, default="active")
+    version = models.PositiveIntegerField(default=1)
+    created_at = models.DateTimeField()
+    updated_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["workspace", "branch", "code"],
+                name="ws_dept_unique_code",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(status__in=["active", "archived"]),
+                name="ws_dept_valid_status",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(version__gte=1),
+                name="ws_dept_positive_version",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(updated_at__gte=models.F("created_at")),
+                name="ws_dept_valid_timestamps",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["workspace", "created_at", "id"],
+                name="ws_dept_ws_order_idx",
+            ),
+            models.Index(
+                fields=["workspace", "branch", "created_at", "id"],
+                name="ws_dept_branch_order_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return str(self.pk)
+
+
 class Membership(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     workspace = models.ForeignKey(Workspace, on_delete=models.PROTECT)
     user = models.ForeignKey("identity.PlatformAccount", on_delete=models.PROTECT)
     role = models.CharField(max_length=32)
     status = models.CharField(max_length=32)
+    branch = models.ForeignKey(
+        Branch, on_delete=models.PROTECT, null=True, blank=True, related_name="memberships"
+    )
+    department = models.ForeignKey(
+        Department, on_delete=models.PROTECT, null=True, blank=True, related_name="memberships"
+    )
+    revoked_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(default=timezone.now)
 
@@ -42,6 +131,210 @@ class Membership(models.Model):
                 fields=["workspace"],
                 condition=models.Q(role="owner"),
                 name="membership_unique_owner",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    (models.Q(department__isnull=True) | models.Q(branch__isnull=False))
+                    & (
+                        ~models.Q(role="owner")
+                        | models.Q(branch__isnull=True, department__isnull=True)
+                    )
+                ),
+                name="ws_membership_scope_hierarchy",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["workspace", "created_at", "id"],
+                name="ws_membership_ws_order_idx",
+            ),
+            models.Index(
+                fields=["user", "status", "created_at", "id"],
+                name="ws_membership_user_active_idx",
+            ),
+            models.Index(
+                fields=["workspace", "branch", "department"],
+                name="ws_membership_ws_scope_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return str(self.pk)
+
+
+class StaffInvitation(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    workspace = models.ForeignKey(
+        Workspace, on_delete=models.PROTECT, related_name="staff_invitations"
+    )
+    email = models.EmailField(max_length=254)
+    canonical_email = models.CharField(max_length=254)
+    role = models.CharField(max_length=32)
+    locale = models.CharField(max_length=2)
+    status = models.CharField(max_length=16)
+    branch = models.ForeignKey(
+        Branch, on_delete=models.PROTECT, null=True, blank=True, related_name="staff_invitations"
+    )
+    department = models.ForeignKey(
+        Department,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="staff_invitations",
+    )
+    token_digest = models.CharField(max_length=64, unique=True, editable=False)
+    encrypted_token = models.TextField(blank=True, default="")
+    invited_by_actor_type = models.CharField(max_length=32)
+    invited_by_actor_id = models.UUIDField()
+    accepted_by_user = models.ForeignKey(
+        "identity.PlatformAccount",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    membership = models.ForeignKey(
+        Membership,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="source_invitations",
+    )
+    expires_at = models.DateTimeField()
+    accepted_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    delivery_state = models.CharField(max_length=16, default="pending")
+    delivery_attempt_count = models.PositiveSmallIntegerField(default=0)
+    next_delivery_at = models.DateTimeField(null=True, blank=True)
+    last_delivery_attempt_at = models.DateTimeField(null=True, blank=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    last_delivery_error_code = models.CharField(max_length=64, null=True, blank=True)  # noqa: DJ001
+    created_at = models.DateTimeField()
+    updated_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(role__in=["receptionist", "provider"]),
+                name="staff_inv_valid_role",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(locale__in=["ar", "en"]),
+                name="staff_inv_valid_locale",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(status__in=["pending", "accepted", "revoked", "expired"]),
+                name="staff_inv_valid_status",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(invited_by_actor_type__in=["member", "api_credential"]),
+                name="staff_inv_valid_actor_type",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(expires_at__gt=models.F("created_at")),
+                name="staff_inv_expiry_after_create",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(updated_at__gte=models.F("created_at")),
+                name="staff_inv_updated_order",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(
+                        status="pending",
+                        accepted_at__isnull=True,
+                        revoked_at__isnull=True,
+                        accepted_by_user__isnull=True,
+                        membership__isnull=True,
+                    )
+                    | models.Q(
+                        status="accepted",
+                        accepted_at__isnull=False,
+                        revoked_at__isnull=True,
+                        accepted_by_user__isnull=False,
+                        membership__isnull=False,
+                        encrypted_token="",
+                    )
+                    | models.Q(
+                        status="revoked",
+                        revoked_at__isnull=False,
+                        accepted_at__isnull=True,
+                        encrypted_token="",
+                    )
+                    | models.Q(
+                        status="expired",
+                        accepted_at__isnull=True,
+                        revoked_at__isnull=True,
+                        encrypted_token="",
+                    )
+                ),
+                name="staff_inv_status_shape",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    delivery_state__in=["pending", "sending", "sent", "exhausted", "suppressed"]
+                ),
+                name="staff_inv_delivery_state",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(delivery_attempt_count__lte=5),
+                name="staff_inv_attempt_bound",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(
+                        delivery_state="pending",
+                        next_delivery_at__isnull=False,
+                        sent_at__isnull=True,
+                    )
+                    | models.Q(
+                        delivery_state="sending",
+                        last_delivery_attempt_at__isnull=False,
+                        sent_at__isnull=True,
+                    )
+                    | models.Q(
+                        delivery_state="sent",
+                        sent_at__isnull=False,
+                        next_delivery_at__isnull=True,
+                        encrypted_token="",
+                    )
+                    | models.Q(
+                        delivery_state="exhausted",
+                        next_delivery_at__isnull=True,
+                        sent_at__isnull=True,
+                        encrypted_token="",
+                    )
+                    | models.Q(
+                        delivery_state="suppressed",
+                        next_delivery_at__isnull=True,
+                        sent_at__isnull=True,
+                        encrypted_token="",
+                    )
+                ),
+                name="staff_inv_delivery_shape",
+            ),
+            models.UniqueConstraint(
+                fields=["workspace", "canonical_email"],
+                condition=models.Q(status="pending"),
+                name="staff_inv_unique_pending_email",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(department__isnull=True) | models.Q(branch__isnull=False),
+                name="staff_inv_scope_hierarchy",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["workspace", "created_at", "id"],
+                name="ws_staff_inv_ws_order_idx",
+            ),
+            models.Index(
+                fields=["delivery_state", "next_delivery_at", "id"],
+                name="ws_staff_inv_due_idx",
+            ),
+            models.Index(
+                fields=["delivery_state", "last_delivery_attempt_at", "id"],
+                name="ws_staff_inv_stale_idx",
             ),
         ]
 
@@ -75,7 +368,17 @@ class WorkspaceEntitlement(models.Model):
             models.CheckConstraint(
                 condition=(
                     models.Q(
-                        module_code__in=("professional_profile", "appointment_booking"),
+                        module_code__in=(
+                            "professional_profile",
+                            "appointment_booking",
+                            "resource_management",
+                            "capacity_booking",
+                            "crm",
+                            "billing",
+                            "payments",
+                            "orders",
+                            "legal",
+                        ),
                         unit_limit__isnull=True,
                     )
                     | models.Q(
@@ -112,6 +415,86 @@ class WorkspaceAuditEntry(models.Model):
                         "workspace.created",
                         "workspace.settings_updated",
                         "workspace.support_inspected",
+                        "membership.invited",
+                        "membership.invitation_revoked",
+                        "membership.accepted",
+                        "membership.revoked",
+                        "membership.scope_updated",
+                        "branch.created",
+                        "branch.updated",
+                        "branch.archived",
+                        "department.created",
+                        "department.updated",
+                        "department.archived",
+                        "resource.created",
+                        "resource.updated",
+                        "resource.activated",
+                        "resource.deactivated",
+                        "resource.archived",
+                        "occurrence.created",
+                        "occurrence.updated",
+                        "occurrence.capacity_changed",
+                        "occurrence.closed",
+                        "occurrence.reopened",
+                        "occurrence.cancelled",
+                        "capacity_booking.held",
+                        "capacity_booking.confirmed",
+                        "capacity_booking.cancelled",
+                        "capacity_booking.expired",
+                        "lead.created",
+                        "lead.updated",
+                        "deal.created",
+                        "deal.stage_changed",
+                        "pipeline.updated",
+                        "follow_up.created",
+                        "follow_up.updated",
+                        "follow_up.completed",
+                        "follow_up.cancelled",
+                        "billing_record.created",
+                        "billing_record.updated",
+                        "billing_record.issued",
+                        "billing_record.voided",
+                        "billing_record.settled",
+                        "payment_gateway.configured",
+                        "payment.initiated",
+                        "payment.succeeded",
+                        "payment.failed",
+                        "payment.reconciled",
+                        "payment.late_flagged",
+                        "payment.refunded",
+                        "menu.item_created",
+                        "menu.item_updated",
+                        "menu.item_published",
+                        "menu.item_unpublished",
+                        "menu.item_archived",
+                        "order.submitted",
+                        "order.confirmed",
+                        "order.preparing",
+                        "order.ready",
+                        "order.completed",
+                        "order.cancelled",
+                        "case.created",
+                        "case.updated",
+                        "case.status_changed",
+                        "case.archived",
+                        "case_party.added",
+                        "case_party.updated",
+                        "case_party.removed",
+                        "case_document.uploaded",
+                        "case_document.updated",
+                        "case_document.archived",
+                        "case_document.access_granted",
+                        "case_document.access_revoked",
+                        "case_task.created",
+                        "case_task.updated",
+                        "case_task.completed",
+                        "case_task.cancelled",
+                        "assignment.changed",
+                        "free_busy_grant.created",
+                        "free_busy_grant.accepted",
+                        "free_busy_grant.revoked",
+                        "appointment.transferred",
+                        "waitlist.updated",
                     ]
                 ),
                 name="workspace_audit_valid_action",

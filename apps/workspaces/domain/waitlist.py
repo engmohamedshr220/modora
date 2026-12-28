@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -50,7 +51,7 @@ class WaitlistValidationError(ValueError):
         self.message = message
 
 
-# Availability-label truth source: only verified P0-P5 solo appointments are "available".
+# Availability-label truth source: P0-P12 platform modules are available.
 OFFERINGS: tuple[Offering, ...] = (
     Offering(
         slug="solo_appointments",
@@ -63,7 +64,7 @@ OFFERINGS: tuple[Offering, ...] = (
     ),
     Offering(
         slug="team_scheduling",
-        status="coming_soon",
+        status="available",
         name_en="Teams & Locations",
         name_ar="الفرق والفروع",
         description_en="Invite staff, scope roles by branch, and coordinate shared provider schedules.",
@@ -72,7 +73,7 @@ OFFERINGS: tuple[Offering, ...] = (
     ),
     Offering(
         slug="resources",
-        status="coming_soon",
+        status="available",
         name_en="Exclusive Resources",
         name_ar="الموارد الحصرية",
         description_en="Book rooms, courts, and equipment alongside required providers.",
@@ -81,7 +82,7 @@ OFFERINGS: tuple[Offering, ...] = (
     ),
     Offering(
         slug="capacity",
-        status="coming_soon",
+        status="available",
         name_en="Capacity & Sessions",
         name_ar="السعة والجلسات",
         description_en="Group sessions, departures, expiring holds, and atomic seat counts.",
@@ -90,7 +91,7 @@ OFFERINGS: tuple[Offering, ...] = (
     ),
     Offering(
         slug="crm",
-        status="coming_soon",
+        status="available",
         name_en="Sales & CRM",
         name_ar="المبيعات وإدارة العملاء",
         description_en="Capture leads, manage pipelines, and track tenant-scoped follow-ups.",
@@ -99,7 +100,7 @@ OFFERINGS: tuple[Offering, ...] = (
     ),
     Offering(
         slug="payments",
-        status="coming_soon",
+        status="available",
         name_en="Payments & Billing",
         name_ar="المدفوعات والفوترة",
         description_en="Provider-neutral checkout, verified webhooks, refunds, and invoices.",
@@ -108,7 +109,7 @@ OFFERINGS: tuple[Offering, ...] = (
     ),
     Offering(
         slug="orders",
-        status="coming_soon",
+        status="available",
         name_en="Menus & Orders",
         name_ar="القوائم والطلبات",
         description_en="Publish menu items and accept orders with price snapshots.",
@@ -117,7 +118,7 @@ OFFERINGS: tuple[Offering, ...] = (
     ),
     Offering(
         slug="legal",
-        status="coming_soon",
+        status="available",
         name_en="Cases & Documents",
         name_ar="القضايا والمستندات",
         description_en="Manage cases, parties, restricted documents, and deadlines.",
@@ -158,6 +159,7 @@ def validate_waitlist_submission(
     locale: object,
     offering_slug: object,
     consent: object,
+    offerings_by_slug: Mapping[str, Offering] | None = None,
 ) -> ValidatedWaitlistRequest:
     """Validate and normalize an opt-in waitlist submission."""
     if consent is not True:
@@ -171,7 +173,8 @@ def validate_waitlist_submission(
     if not isinstance(offering_slug, str):
         raise WaitlistValidationError("invalid_offering", "Select a valid offering.")
     slug = offering_slug.strip().lower()
-    offering = OFFERINGS_BY_SLUG.get(slug)
+    catalog = OFFERINGS_BY_SLUG if offerings_by_slug is None else offerings_by_slug
+    offering = catalog.get(slug)
     if offering is None:
         raise WaitlistValidationError("invalid_offering", "Selected offering does not exist.")
     if not offering.waitlist_enabled:

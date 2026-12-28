@@ -8,7 +8,6 @@ services:
       EMAIL_HOST: mailpit
       REGISTRATION_FROM_EMAIL: no-reply@modora.test
   worker:
-    command: ["celery", "-A", "modora.celery:app", "worker", "--beat", "--schedule=/tmp/modora-registration-beat", "--loglevel=INFO", "--concurrency=2", "--hostname=worker@%h"]
     environment:
       REGISTRATION_CODE_KEY: ${REGISTRATION_CODE_KEY:?Set REGISTRATION_CODE_KEY}
       PLATFORM_RECOVERY_REPORT_TO: support@modora.test

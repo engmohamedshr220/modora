@@ -159,6 +159,9 @@ for (const locale of ["en", "ar"] as const) {
             heading: "API credentials",
             label: "Credential label",
             read: "Read workspace settings",
+            followUpRead: "Read sales follow-ups",
+            followUpWrite: "Create and manage sales follow-ups",
+            followUpComplete: "Complete assigned sales follow-ups",
             issue: "Issue credential",
             rotate: "Rotate",
             revoke: "Revoke",
@@ -169,6 +172,9 @@ for (const locale of ["en", "ar"] as const) {
             heading: "بيانات اعتماد API",
             label: "اسم بيانات الاعتماد",
             read: "قراءة إعدادات مساحة العمل",
+            followUpRead: "قراءة متابعات المبيعات",
+            followUpWrite: "إنشاء وإدارة متابعات المبيعات",
+            followUpComplete: "إكمال متابعات المبيعات المسندة",
             issue: "إصدار بيانات اعتماد",
             rotate: "تدوير",
             revoke: "إلغاء الاعتماد",
@@ -178,6 +184,9 @@ for (const locale of ["en", "ar"] as const) {
     await expect(
       page.getByRole("heading", { name: copy.heading }),
     ).toBeVisible();
+    await expect(page.getByLabel(copy.followUpRead)).toBeVisible();
+    await expect(page.getByLabel(copy.followUpWrite)).toBeVisible();
+    await expect(page.getByLabel(copy.followUpComplete)).toBeVisible();
     await page.getByLabel(copy.label).fill("Integration");
     await page.getByLabel(copy.read).check();
     await page.getByRole("button", { name: copy.issue }).click();

@@ -18,6 +18,8 @@ type Props = {
   workspace: string;
   offering: AppointmentOffering;
   slot: AvailableSlot;
+  resourceIds?: string[];
+  resourceLabels?: string[];
   startLabel: string;
   endLabel: string;
   onSaving: (value: boolean) => void;
@@ -30,6 +32,8 @@ export function WorkspaceAppointmentBooking({
   workspace,
   offering,
   slot,
+  resourceIds = [],
+  resourceLabels = [],
   startLabel,
   endLabel,
   onSaving,
@@ -53,6 +57,12 @@ export function WorkspaceAppointmentBooking({
     heading.current?.focus();
     return () => pending.current?.abort();
   }, []);
+
+  const resourceKey = [...resourceIds].sort().join(",");
+
+  useEffect(() => {
+    intentKey.current = null;
+  }, [resourceKey]);
 
   useEffect(() => {
     language.current = locale;
@@ -123,6 +133,7 @@ export function WorkspaceAppointmentBooking({
           location_id: offering.location_id,
           customer_id: customer,
           starts_at: slot.starts_at,
+          ...(resourceIds.length > 0 ? { resource_ids: resourceIds } : {}),
         },
         intentKey.current,
         controller.signal,
@@ -178,6 +189,11 @@ export function WorkspaceAppointmentBooking({
           {startLabel} – {endLabel}
         </bdi>
       </p>
+      {resourceLabels.length > 0 && (
+        <p className="profile-hint">
+          {copy.selectedResources}: <bdi>{resourceLabels.join(" · ")}</bdi>
+        </p>
+      )}
       {!page && !loadFailure && <p role="status">{copy.loading}</p>}
       {loadFailure && (
         <div>

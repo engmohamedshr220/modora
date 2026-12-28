@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from django.db import InterfaceError, OperationalError, transaction
 from django.utils import timezone
 
+from apps.identity.application.ports import DependencyUnavailable
 from apps.integrations.application.events import record_event
 from apps.workspaces.application.database import database_failure
 from apps.workspaces.application.permissions import (
@@ -12,7 +13,7 @@ from apps.workspaces.application.permissions import (
     memberships_granting,
     owner_membership_for,
 )
-from apps.workspaces.application.ports import SettingsNotFound, StaleSettings
+from apps.workspaces.application.ports import SettingsNotFound, StaleSettings, Unavailable
 from apps.workspaces.domain.entitlements import (
     SERVICE_CATALOG,
     has_valid_unit_limit,
@@ -45,8 +46,9 @@ def _compute_etag(rows: list[tuple[str, bool, int | None]]) -> str:
 
 
 class PlanAccessService:
-    def __init__(self, session_resolver, *, count_services=None):
-        self._session_resolver = session_resolver
+    def __init__(self, current_account_id, locked_account_id, *, count_services=None):
+        self._current_account_id = current_account_id
+        self._locked_account_id = locked_account_id
         self._count_services = count_services
 
     def _service_usage(self, workspace_id) -> int:
@@ -88,11 +90,13 @@ class PlanAccessService:
         return PlanAccessSnapshot(body=body, etag=etag)
 
     def read(self, session_token, workspace_id) -> PlanAccessSnapshot:
-        account_id = self._session_resolver.resolve_active_account_id(session_token)
         try:
+            account_id = self._current_account_id(session_token)
             allowed = memberships_granting(account_id, workspace_id, READ_SETTINGS).exists()
         except (OperationalError, InterfaceError) as error:
             raise database_failure(error) from error
+        except DependencyUnavailable as error:
+            raise Unavailable from error
         if not allowed:
             raise SettingsNotFound
         return self._build_snapshot(workspace_id)
@@ -110,7 +114,6 @@ class PlanAccessService:
         expected_etag: str,
         request_id,
     ) -> PlanAccessSnapshot:
-        account_id = self._session_resolver.resolve_active_account_id(session_token)
         if not is_known_module(module_code):
             raise PlanAccessValidation([("module_code", "invalid")])
         if type(is_enabled) is not bool:
@@ -118,6 +121,7 @@ class PlanAccessService:
 
         try:
             with transaction.atomic():
+                account_id = self._locked_account_id(session_token)
                 if not lock_workspace(workspace_id):
                     raise SettingsNotFound
                 actor_membership_id = owner_membership_for(
@@ -167,5 +171,9 @@ class PlanAccessService:
                 )
         except (OperationalError, InterfaceError) as error:
             raise database_failure(error) from error
+        except DependencyUnavailable as error:
+            if isinstance(error.__cause__, (OperationalError, InterfaceError)):
+                raise database_failure(error.__cause__) from error
+            raise Unavailable from error
 
         return self._build_snapshot(workspace_id)

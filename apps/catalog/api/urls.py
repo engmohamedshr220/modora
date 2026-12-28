@@ -6,6 +6,8 @@ from apps.catalog.api.location_views import (
 )
 from apps.catalog.api.profile_views import profile_endpoint
 from apps.catalog.api.provider_views import (
+    department_provider_assignment_detail_endpoint,
+    department_provider_assignments_collection_endpoint,
     provider_assignment_detail_endpoint,
     provider_assignments_collection_endpoint,
     provider_detail_endpoint,
@@ -16,6 +18,13 @@ from apps.catalog.api.publishing_views import (
     profile_publish_endpoint,
     profile_unpublish_endpoint,
     public_profile_endpoint,
+)
+from apps.catalog.api.resource_views import (
+    resource_activate_endpoint,
+    resource_archive_endpoint,
+    resource_deactivate_endpoint,
+    resource_detail_endpoint,
+    resources_collection_endpoint,
 )
 from apps.catalog.api.schedule_views import schedule_endpoint
 from apps.catalog.api.service_views import (
@@ -44,4 +53,17 @@ urlpatterns = [
     path("providers/<uuid:provider_id>", provider_detail_endpoint),
     path("provider_assignments", provider_assignments_collection_endpoint),
     path("provider_assignments/<uuid:assignment_id>", provider_assignment_detail_endpoint),
+    path(
+        "department_provider_assignments",
+        department_provider_assignments_collection_endpoint,
+    ),
+    path(
+        "department_provider_assignments/<uuid:assignment_id>",
+        department_provider_assignment_detail_endpoint,
+    ),
+    path("resources", resources_collection_endpoint),
+    path("resources/<uuid:resource_id>", resource_detail_endpoint),
+    path("resources/<uuid:resource_id>/activate", resource_activate_endpoint),
+    path("resources/<uuid:resource_id>/deactivate", resource_deactivate_endpoint),
+    path("resources/<uuid:resource_id>/archive", resource_archive_endpoint),
 ]

@@ -8,15 +8,21 @@ import {
 import { providerMessages, type Locale } from "../i18n/messages";
 import {
   CatalogError,
+  createDepartmentProviderAssignment,
   createProvider,
   createProviderAssignment,
+  deleteDepartmentProviderAssignment,
   deleteProviderAssignment,
   getProvider,
+  listDepartmentProviderAssignments,
   listLocations,
   listProviderAssignments,
   listProviders,
   listServices,
+  updateDepartmentProviderAssignment,
   updateProvider,
+  type DepartmentProviderAssignmentPage,
+  type DepartmentProviderAssignmentRecord,
   type LocalizedText,
   type LocationRecord,
   type ProviderAssignmentPage,
@@ -24,6 +30,13 @@ import {
   type ProviderRecord,
   type ServiceRecord,
 } from "./catalogApi";
+import {
+  listBranches,
+  listDepartments,
+  orgLocalizedLabel,
+  type BranchRecord,
+  type DepartmentRecord,
+} from "./organizationApi";
 
 type FieldName = "display_name.en" | "display_name.ar";
 
@@ -43,6 +56,10 @@ function localizedLabel(value: LocalizedText, locale: Locale): string {
   return fallback || "";
 }
 
+function futureTimestamp(seconds: number): number {
+  return Date.now() + seconds * 1000;
+}
+
 export function WorkspaceProviders({
   locale,
   workspace,
@@ -54,9 +71,19 @@ export function WorkspaceProviders({
 
   const [providerPage, setProviderPage] = useState<ProviderPage | null>(null);
   const [providerCursor, setProviderCursor] = useState<string | null>(null);
+  const [allProviders, setAllProviders] = useState<ProviderRecord[]>([]);
   const [assignmentPage, setAssignmentPage] =
     useState<ProviderAssignmentPage | null>(null);
   const [assignmentCursor, setAssignmentCursor] = useState<string | null>(null);
+  const [deptAssignmentPage, setDeptAssignmentPage] =
+    useState<DepartmentProviderAssignmentPage | null>(null);
+  const [deptAssignmentCursor, setDeptAssignmentCursor] = useState<
+    string | null
+  >(null);
+  const [branches, setBranches] = useState<BranchRecord[]>([]);
+  const [departments, setDepartments] = useState<DepartmentRecord[]>([]);
+  const [filterBranchId, setFilterBranchId] = useState("");
+  const [filterDepartmentId, setFilterDepartmentId] = useState("");
   const [services, setServices] = useState<ServiceRecord[]>([]);
   const [locations, setLocations] = useState<LocationRecord[]>([]);
   const [revision, setRevision] = useState(0);
@@ -94,8 +121,33 @@ export function WorkspaceProviders({
   >(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
+  const [deptAssignProviderId, setDeptAssignProviderId] = useState("");
+  const [deptAssignBranchId, setDeptAssignBranchId] = useState("");
+  const [deptAssignDepartmentId, setDeptAssignDepartmentId] = useState("");
+  const [deptAssignPrimary, setDeptAssignPrimary] = useState(false);
+  const [deptBusy, setDeptBusy] = useState(false);
+  const [deptNotice, setDeptNotice] = useState<
+    "deptAssigned" | "deptUpdated" | "deptRemoved" | null
+  >(null);
+  const [deptStaleConflict, setDeptStaleConflict] = useState(false);
+  const [deptError, setDeptError] = useState<
+    | "missing"
+    | "duplicate"
+    | "inactive"
+    | "invalid_scope"
+    | "limited"
+    | "unavailable"
+    | null
+  >(null);
+  const [confirmDeleteDeptId, setConfirmDeleteDeptId] = useState<string | null>(
+    null,
+  );
+
   const pending = useRef<AbortController | null>(null);
+  const deptPending = useRef<AbortController | null>(null);
+  const deptEtags = useRef<Map<string, string>>(new Map());
   const generation = useRef(0);
+  const deptGeneration = useRef(0);
   const nameEnInput = useRef<HTMLInputElement>(null);
   const nameArInput = useRef<HTMLInputElement>(null);
 
@@ -128,11 +180,16 @@ export function WorkspaceProviders({
 
   useEffect(() => {
     const controller = new AbortController();
+    const isUnfiltered = !filterBranchId && !filterDepartmentId;
     void Promise.all([
       listProviders(
         locale,
         workspace,
-        { cursor: providerCursor },
+        {
+          cursor: providerCursor,
+          ...(filterBranchId ? { branchId: filterBranchId } : {}),
+          ...(filterDepartmentId ? { departmentId: filterDepartmentId } : {}),
+        },
         controller.signal,
       ),
       listProviderAssignments(
@@ -151,21 +208,79 @@ export function WorkspaceProviders({
         next: null,
         previous: null,
       })),
+      listBranches(locale, workspace, {
+        status: "active",
+        limit: 100,
+        signal: controller.signal,
+      }).catch(() => ({
+        results: [] as BranchRecord[],
+        next: null,
+        previous: null,
+      })),
+      listDepartments(locale, workspace, {
+        status: "active",
+        limit: 100,
+        signal: controller.signal,
+      }).catch(() => ({
+        results: [] as DepartmentRecord[],
+        next: null,
+        previous: null,
+      })),
+      listDepartmentProviderAssignments(
+        locale,
+        workspace,
+        { cursor: deptAssignmentCursor },
+        controller.signal,
+      ).catch(() => ({
+        results: [] as DepartmentProviderAssignmentRecord[],
+        next: null,
+        previous: null,
+      })),
     ])
-      .then(([providersRes, assignmentsRes, servicesRes, locationsRes]) => {
-        if (controller.signal.aborted) return;
-        setProviderPage(providersRes);
-        setAssignmentPage(assignmentsRes);
-        setServices(servicesRes.results);
-        setLocations(locationsRes.results);
-        setLoadError(false);
-        setLoading(false);
-      })
+      .then(
+        ([
+          providersRes,
+          assignmentsRes,
+          servicesRes,
+          locationsRes,
+          branchesRes,
+          departmentsRes,
+          deptAssignmentsRes,
+        ]) => {
+          if (controller.signal.aborted) return;
+          setProviderPage(providersRes);
+          if (isUnfiltered && !providerCursor) {
+            setAllProviders(providersRes.results);
+          } else {
+            setAllProviders((prev) => {
+              const merged = new Map(prev.map((item) => [item.id, item]));
+              for (const item of providersRes.results) {
+                merged.set(item.id, item);
+              }
+              return Array.from(merged.values());
+            });
+          }
+          setAssignmentPage(assignmentsRes);
+          setServices(servicesRes.results);
+          setLocations(locationsRes.results);
+          setBranches(branchesRes.results);
+          setDepartments(departmentsRes.results);
+          setDeptAssignmentPage(deptAssignmentsRes);
+          const nextEtags = new Map<string, string>();
+          for (const row of deptAssignmentsRes.results) {
+            nextEtags.set(row.id, `"v${row.version}"`);
+          }
+          deptEtags.current = nextEtags;
+          setLoadError(false);
+          setLoading(false);
+        },
+      )
       .catch((error) => {
         if (controller.signal.aborted) return;
         if (
           error instanceof CatalogError &&
-          error.code === "authentication_required"
+          (error.code === "authentication_required" ||
+            error.code === "not_found")
         ) {
           window.dispatchEvent(new Event("workspace-authority-lost"));
           return;
@@ -174,12 +289,23 @@ export function WorkspaceProviders({
         setLoading(false);
       });
     return () => controller.abort();
-  }, [locale, workspace, providerCursor, assignmentCursor, revision]);
+  }, [
+    locale,
+    workspace,
+    providerCursor,
+    assignmentCursor,
+    deptAssignmentCursor,
+    filterBranchId,
+    filterDepartmentId,
+    revision,
+  ]);
 
   useEffect(() => {
     const abortAll = () => {
       generation.current += 1;
+      deptGeneration.current += 1;
       pending.current?.abort();
+      deptPending.current?.abort();
     };
     window.addEventListener("pagehide", abortAll);
     window.addEventListener("workspace-authority-lost", abortAll);
@@ -447,8 +573,194 @@ export function WorkspaceProviders({
     }
   }
 
+  const providerOptions =
+    allProviders.length > 0 ? allProviders : (providerPage?.results ?? []);
+
+  async function handleDeptAssignSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (deptBusy || deadline) return;
+
+    setDeptNotice(null);
+    setDeptStaleConflict(false);
+    setDeptError(null);
+
+    if (
+      !deptAssignProviderId ||
+      !deptAssignBranchId ||
+      !deptAssignDepartmentId
+    ) {
+      setDeptError("missing");
+      return;
+    }
+
+    deptPending.current?.abort();
+    const controller = new AbortController();
+    deptPending.current = controller;
+    const started = ++deptGeneration.current;
+    setDeptBusy(true);
+
+    try {
+      const snapshot = await createDepartmentProviderAssignment(
+        locale,
+        workspace,
+        {
+          provider_id: deptAssignProviderId,
+          branch_id: deptAssignBranchId,
+          department_id: deptAssignDepartmentId,
+          is_primary: deptAssignPrimary,
+          key: crypto.randomUUID(),
+        },
+        controller.signal,
+      );
+      if (started !== deptGeneration.current || controller.signal.aborted) {
+        return;
+      }
+      deptEtags.current.set(snapshot.assignment.id, snapshot.etag);
+      setDeptAssignPrimary(false);
+      setDeptNotice("deptAssigned");
+      setRevision((value) => value + 1);
+    } catch (error) {
+      if (started !== deptGeneration.current || controller.signal.aborted) {
+        return;
+      }
+      if (error instanceof CatalogError) {
+        if (error.code === "authentication_required") {
+          window.dispatchEvent(new Event("workspace-authority-lost"));
+          return;
+        }
+        if (error.code === "conflict") {
+          const targetProvider = providerOptions.find(
+            (item) => item.id === deptAssignProviderId,
+          );
+          setDeptError(
+            targetProvider && !targetProvider.is_active
+              ? "inactive"
+              : "duplicate",
+          );
+          return;
+        }
+        if (error.code === "validation_error") {
+          setDeptError("invalid_scope");
+          return;
+        }
+        if (error.code === "rate_limited") {
+          setDeptError("limited");
+          if (error.retryAfter > 0) {
+            setDeadline(futureTimestamp(error.retryAfter));
+          }
+          return;
+        }
+      }
+      setDeptError("unavailable");
+    } finally {
+      if (started === deptGeneration.current) setDeptBusy(false);
+    }
+  }
+
+  async function handleToggleDeptPrimary(
+    item: DepartmentProviderAssignmentRecord,
+    nextPrimary: boolean,
+  ) {
+    if (deptBusy || deadline) return;
+    deptPending.current?.abort();
+    const controller = new AbortController();
+    deptPending.current = controller;
+    const started = ++deptGeneration.current;
+    setDeptBusy(true);
+    setDeptNotice(null);
+    setDeptStaleConflict(false);
+    setDeptError(null);
+
+    try {
+      const etag = deptEtags.current.get(item.id) ?? `"v${item.version}"`;
+      const snapshot = await updateDepartmentProviderAssignment(
+        locale,
+        workspace,
+        item.id,
+        { is_primary: nextPrimary },
+        etag,
+        controller.signal,
+      );
+      if (started !== deptGeneration.current || controller.signal.aborted) {
+        return;
+      }
+      deptEtags.current.set(snapshot.assignment.id, snapshot.etag);
+      setDeptNotice("deptUpdated");
+      setRevision((value) => value + 1);
+    } catch (error) {
+      if (started !== deptGeneration.current || controller.signal.aborted) {
+        return;
+      }
+      if (error instanceof CatalogError) {
+        if (error.code === "authentication_required") {
+          window.dispatchEvent(new Event("workspace-authority-lost"));
+          return;
+        }
+        if (
+          error.code === "precondition_failed" ||
+          error.code === "precondition_required"
+        ) {
+          setDeptStaleConflict(true);
+          return;
+        }
+        if (error.code === "rate_limited") {
+          setDeptError("limited");
+          if (error.retryAfter > 0) {
+            setDeadline(futureTimestamp(error.retryAfter));
+          }
+          return;
+        }
+      }
+      setDeptError("unavailable");
+    } finally {
+      if (started === deptGeneration.current) setDeptBusy(false);
+    }
+  }
+
+  async function handleRemoveDeptAssignment(id: string) {
+    if (deptBusy || deadline) return;
+    deptPending.current?.abort();
+    const controller = new AbortController();
+    deptPending.current = controller;
+    const started = ++deptGeneration.current;
+    setDeptBusy(true);
+    setDeptNotice(null);
+    setDeptStaleConflict(false);
+    setDeptError(null);
+
+    try {
+      await deleteDepartmentProviderAssignment(
+        locale,
+        workspace,
+        id,
+        controller.signal,
+      );
+      if (started !== deptGeneration.current || controller.signal.aborted) {
+        return;
+      }
+      deptEtags.current.delete(id);
+      setConfirmDeleteDeptId(null);
+      setDeptNotice("deptRemoved");
+      setRevision((value) => value + 1);
+    } catch (error) {
+      if (started !== deptGeneration.current || controller.signal.aborted) {
+        return;
+      }
+      if (
+        error instanceof CatalogError &&
+        error.code === "authentication_required"
+      ) {
+        window.dispatchEvent(new Event("workspace-authority-lost"));
+        return;
+      }
+      setDeptError("unavailable");
+    } finally {
+      if (started === deptGeneration.current) setDeptBusy(false);
+    }
+  }
+
   const providerMap = new Map(
-    (providerPage?.results ?? []).map((p) => [
+    providerOptions.map((p) => [
       p.id,
       localizedLabel(p.display_name, locale) || p.id,
     ]),
@@ -459,6 +771,24 @@ export function WorkspaceProviders({
   const locationMap = new Map(
     locations.map((l) => [l.id, localizedLabel(l.name, locale) || l.id]),
   );
+  const branchMap = new Map(
+    branches.map((b) => [b.id, orgLocalizedLabel(b.name, locale) || b.code]),
+  );
+  const departmentMap = new Map(
+    departments.map((d) => [d.id, orgLocalizedLabel(d.name, locale) || d.code]),
+  );
+  const filterDepartments = filterBranchId
+    ? departments.filter((d) => d.branch_id === filterBranchId)
+    : departments;
+  const assignDepartments = deptAssignBranchId
+    ? departments.filter((d) => d.branch_id === deptAssignBranchId)
+    : [];
+  const hasOrgFilters =
+    branches.length > 0 ||
+    departments.length > 0 ||
+    Boolean(filterBranchId) ||
+    Boolean(filterDepartmentId);
+  const hasActiveOrgUnits = branches.length > 0 && departments.length > 0;
 
   return (
     <section
@@ -484,6 +814,76 @@ export function WorkspaceProviders({
 
       {!loading && !loadError && providerPage && assignmentPage && (
         <>
+          {hasOrgFilters && (
+            <div className="registration-actions">
+              <div>
+                <label htmlFor="provider-filter-branch">
+                  {copy.branchFilterLabel}
+                </label>
+                <select
+                  id="provider-filter-branch"
+                  value={filterBranchId}
+                  onChange={(event) => {
+                    const nextBranch = event.target.value;
+                    setFilterBranchId(nextBranch);
+                    setProviderCursor(null);
+                    if (
+                      nextBranch &&
+                      filterDepartmentId &&
+                      !departments.some(
+                        (d) =>
+                          d.id === filterDepartmentId &&
+                          d.branch_id === nextBranch,
+                      )
+                    ) {
+                      setFilterDepartmentId("");
+                    }
+                  }}
+                >
+                  <option value="">{copy.allBranches}</option>
+                  {branches.map((branch) => (
+                    <option key={branch.id} value={branch.id}>
+                      {orgLocalizedLabel(branch.name, locale) || branch.code}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="provider-filter-department">
+                  {copy.departmentFilterLabel}
+                </label>
+                <select
+                  id="provider-filter-department"
+                  value={filterDepartmentId}
+                  onChange={(event) => {
+                    setFilterDepartmentId(event.target.value);
+                    setProviderCursor(null);
+                  }}
+                >
+                  <option value="">{copy.allDepartments}</option>
+                  {filterDepartments.map((department) => (
+                    <option key={department.id} value={department.id}>
+                      {orgLocalizedLabel(department.name, locale) ||
+                        department.code}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {(filterBranchId || filterDepartmentId) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFilterBranchId("");
+                    setFilterDepartmentId("");
+                    setProviderCursor(null);
+                  }}
+                >
+                  {copy.clearFilters}
+                </button>
+              )}
+            </div>
+          )}
+
           {providerPage.results.length === 0 ? (
             <p>{copy.empty}</p>
           ) : (
@@ -784,7 +1184,7 @@ export function WorkspaceProviders({
                 }}
               >
                 <option value="">{copy.selectProvider}</option>
-                {providerPage.results.map((p) => (
+                {providerOptions.map((p) => (
                   <option key={p.id} value={p.id}>
                     {localizedLabel(p.display_name, locale) || p.id}
                   </option>
@@ -840,6 +1240,265 @@ export function WorkspaceProviders({
               </button>
             </div>
           </form>
+
+          <h3>{copy.deptAssignmentsHeading}</h3>
+
+          {deptStaleConflict && (
+            <div className="profile-banner" role="alert">
+              <p>{copy.deptStaleConflict}</p>
+              <div className="registration-actions">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeptStaleConflict(false);
+                    setRevision((value) => value + 1);
+                  }}
+                >
+                  {copy.reloadDeptAssignments}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {deptNotice && <p role="status">{copy[deptNotice]}</p>}
+          {deptError === "missing" && (
+            <p role="alert">{copy.deptMissingSelection}</p>
+          )}
+          {deptError === "duplicate" && (
+            <p role="alert">{copy.duplicateDeptAssignment}</p>
+          )}
+          {deptError === "inactive" && (
+            <p role="alert">{copy.deptInactiveProvider}</p>
+          )}
+          {deptError === "invalid_scope" && (
+            <p role="alert">{copy.deptInvalidScope}</p>
+          )}
+          {deptError === "limited" && <p role="alert">{copy.limited}</p>}
+          {deptError === "unavailable" && (
+            <p role="alert">{copy.unavailable}</p>
+          )}
+
+          {!hasActiveOrgUnits &&
+          (!deptAssignmentPage || deptAssignmentPage.results.length === 0) ? (
+            <p>{copy.emptyOrgNotice}</p>
+          ) : (
+            <>
+              {!deptAssignmentPage ||
+              deptAssignmentPage.results.length === 0 ? (
+                <p>{copy.emptyDeptAssignments}</p>
+              ) : (
+                <ul
+                  className="location-list"
+                  aria-label={copy.deptAssignmentsHeading}
+                >
+                  {deptAssignmentPage.results.map((item) => (
+                    <li key={item.id} className="location-card">
+                      <div className="location-card-header">
+                        <p>
+                          <strong>
+                            <bdi>
+                              {providerMap.get(item.provider_id) ??
+                                item.provider_id}
+                            </bdi>
+                          </strong>
+                          {" — "}
+                          <bdi>
+                            {branchMap.get(item.branch_id) ?? item.branch_id}
+                          </bdi>
+                          {" / "}
+                          <bdi>
+                            {departmentMap.get(item.department_id) ??
+                              item.department_id}
+                          </bdi>
+                        </p>
+                        {item.is_primary && (
+                          <div className="location-badges">
+                            <span className="location-badge">
+                              {copy.primaryBadge}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      {confirmDeleteDeptId === item.id ? (
+                        <div className="profile-banner" role="alert">
+                          <p>{copy.removeDeptAssignmentNotice}</p>
+                          <div className="registration-actions">
+                            <button
+                              type="button"
+                              disabled={deptBusy || !!deadline}
+                              onClick={() =>
+                                void handleRemoveDeptAssignment(item.id)
+                              }
+                            >
+                              {copy.confirmRemoveDeptAssignment}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={deptBusy}
+                              onClick={() => setConfirmDeleteDeptId(null)}
+                            >
+                              {copy.cancelRemoveDeptAssignment}
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="registration-actions">
+                          <button
+                            type="button"
+                            disabled={deptBusy || !!deadline}
+                            onClick={() =>
+                              void handleToggleDeptPrimary(
+                                item,
+                                !item.is_primary,
+                              )
+                            }
+                          >
+                            {item.is_primary
+                              ? copy.removePrimary
+                              : copy.setPrimary}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deptBusy || !!deadline}
+                            onClick={() => setConfirmDeleteDeptId(item.id)}
+                          >
+                            {copy.removeDeptAssignment}
+                          </button>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {deptAssignmentPage &&
+                (deptAssignmentPage.previous || deptAssignmentPage.next) && (
+                  <div className="registration-actions">
+                    {deptAssignmentPage.previous && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDeptAssignmentCursor(deptAssignmentPage.previous)
+                        }
+                      >
+                        {copy.previous}
+                      </button>
+                    )}
+                    {deptAssignmentPage.next && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDeptAssignmentCursor(deptAssignmentPage.next)
+                        }
+                      >
+                        {copy.next}
+                      </button>
+                    )}
+                  </div>
+                )}
+
+              {hasActiveOrgUnits && (
+                <>
+                  <h4>{copy.deptAssignHeading}</h4>
+                  <form
+                    onSubmit={(event) => void handleDeptAssignSubmit(event)}
+                    noValidate
+                  >
+                    <div>
+                      <label htmlFor="dept-assign-provider">
+                        {copy.providerLabel}
+                      </label>
+                      <select
+                        id="dept-assign-provider"
+                        value={deptAssignProviderId}
+                        disabled={deptBusy}
+                        onChange={(event) => {
+                          setDeptAssignProviderId(event.target.value);
+                          setDeptError(null);
+                          setDeptNotice(null);
+                        }}
+                      >
+                        <option value="">{copy.selectProvider}</option>
+                        {providerOptions.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {localizedLabel(p.display_name, locale) || p.id}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label htmlFor="dept-assign-branch">
+                        {copy.branchLabel}
+                      </label>
+                      <select
+                        id="dept-assign-branch"
+                        value={deptAssignBranchId}
+                        disabled={deptBusy}
+                        onChange={(event) => {
+                          setDeptAssignBranchId(event.target.value);
+                          setDeptAssignDepartmentId("");
+                          setDeptError(null);
+                          setDeptNotice(null);
+                        }}
+                      >
+                        <option value="">{copy.selectBranch}</option>
+                        {branches.map((branch) => (
+                          <option key={branch.id} value={branch.id}>
+                            {orgLocalizedLabel(branch.name, locale) ||
+                              branch.code}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label htmlFor="dept-assign-department">
+                        {copy.departmentLabel}
+                      </label>
+                      <select
+                        id="dept-assign-department"
+                        value={deptAssignDepartmentId}
+                        disabled={deptBusy || !deptAssignBranchId}
+                        onChange={(event) => {
+                          setDeptAssignDepartmentId(event.target.value);
+                          setDeptError(null);
+                          setDeptNotice(null);
+                        }}
+                      >
+                        <option value="">{copy.selectDepartment}</option>
+                        {assignDepartments.map((department) => (
+                          <option key={department.id} value={department.id}>
+                            {orgLocalizedLabel(department.name, locale) ||
+                              department.code}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <label className="location-checkbox">
+                      <input
+                        type="checkbox"
+                        checked={deptAssignPrimary}
+                        disabled={deptBusy}
+                        onChange={(event) =>
+                          setDeptAssignPrimary(event.target.checked)
+                        }
+                      />
+                      <span>{copy.primaryLabel}</span>
+                    </label>
+
+                    <div className="registration-actions">
+                      <button type="submit" disabled={deptBusy || !!deadline}>
+                        {deptBusy ? copy.deptAssigning : copy.deptAssign}
+                      </button>
+                    </div>
+                  </form>
+                </>
+              )}
+            </>
+          )}
         </>
       )}
     </section>

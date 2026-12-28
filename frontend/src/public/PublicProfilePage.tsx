@@ -6,6 +6,7 @@ import {
   type ProfileOffering,
 } from "../workspaces/catalogApi";
 import { PublicAppointmentBooking } from "./PublicAppointmentBooking";
+import { PublicMenuOrder } from "./PublicMenuOrder";
 
 function localizedText(value: LocalizedText, locale: Locale): string {
   const primary = value[locale]?.trim();
@@ -114,6 +115,8 @@ export function PublicProfilePage({
         slug={slug}
         profile={offering}
       />
+
+      <PublicMenuOrder locale={locale} slug={slug} />
 
       <section aria-labelledby="public-locations-heading">
         <h2 id="public-locations-heading">{copy.locationsHeading}</h2>

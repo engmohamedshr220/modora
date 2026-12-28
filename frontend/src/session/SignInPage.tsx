@@ -14,7 +14,11 @@ export function SignInPage({ locale }: { locale: Locale }) {
   const [busy, setBusy] = useState(false);
   const next = new URLSearchParams(window.location.search).get("next");
   const returnPath =
-    next && /^\/p\/[a-z0-9][a-z0-9-]{0,62}\/?$/i.test(next) ? next : "/account";
+    next &&
+    (next === "/accept-invitation" ||
+      /^\/p\/[a-z0-9][a-z0-9-]{0,62}\/?$/i.test(next))
+      ? next
+      : "/account";
 
   useEffect(() => {
     const controller = new AbortController();

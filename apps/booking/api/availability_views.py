@@ -6,7 +6,11 @@ from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 
 from apps.booking.application.authority import BookingCredential, BookingNotFound, BookingSession
-from apps.booking.application.availability import AvailabilityQuery, InvalidOfferingCursor
+from apps.booking.application.availability import (
+    AvailabilityQuery,
+    InvalidOfferingCursor,
+    parse_resource_ids_query,
+)
 from apps.booking.bootstrap import availability_service
 from apps.catalog.api.provider_views import (
     _authenticate_bearer,
@@ -26,6 +30,7 @@ from modora.api.pagination import MAX_CURSOR_LENGTH, page_envelope
 from modora.api.transport import problem_response
 
 _AVAILABILITY_KEYS = {"service_id", "provider_id", "location_id", "date"}
+_AVAILABILITY_OPTIONAL_KEYS = {"resource_ids"}
 
 
 def _availability_problem(request, code, **kwargs):
@@ -37,7 +42,12 @@ def _availability_problem(request, code, **kwargs):
 
 
 def _parse_availability(params):
-    if set(params) != _AVAILABILITY_KEYS or any(len(values) != 1 for _, values in params.lists()):
+    param_keys = set(params)
+    if (
+        not _AVAILABILITY_KEYS.issubset(param_keys)
+        or param_keys - (_AVAILABILITY_KEYS | _AVAILABILITY_OPTIONAL_KEYS)
+        or any(len(values) != 1 for _, values in params.lists())
+    ):
         raise ValueError("query")
     identifiers = []
     for field in ("service_id", "provider_id", "location_id"):
@@ -55,7 +65,8 @@ def _parse_availability(params):
         raise ValueError("date") from error
     if local_date.isoformat() != params["date"] or not 2 <= local_date.year <= 9998:
         raise ValueError("date")
-    return AvailabilityQuery(*identifiers, local_date)
+    resource_ids = parse_resource_ids_query(params.get("resource_ids"))
+    return AvailabilityQuery(*identifiers, local_date, resource_ids=resource_ids)
 
 
 def _parse_offering_cursor(params):

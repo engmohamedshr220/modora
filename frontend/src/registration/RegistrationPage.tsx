@@ -8,6 +8,11 @@ import { register, RegistrationError } from "./api";
 
 export function RegistrationPage({ locale }: { locale: Locale }) {
   const copy = registrationMessages[locale];
+  const next = new URLSearchParams(window.location.search).get("next");
+  const signInHref =
+    next === "/accept-invitation"
+      ? "/sign-in?next=%2Faccept-invitation"
+      : "/sign-in";
   const [step, setStep] = useState<"email" | "verify" | "done">("email");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
@@ -95,7 +100,7 @@ export function RegistrationPage({ locale }: { locale: Locale }) {
         <h1>{copy.verified}</h1>
         <p role="status">{copy.done}</p>
         <p>
-          <a href="/sign-in">{sessionMessages[locale].signIn}</a>
+          <a href={signInHref}>{sessionMessages[locale].signIn}</a>
         </p>
         <a href="/">{copy.home}</a>
       </section>

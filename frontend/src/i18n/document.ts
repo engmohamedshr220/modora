@@ -3,6 +3,7 @@ import {
   messages,
   registrationMessages,
   sessionMessages,
+  staffMessages,
   workspaceMessages,
   type Locale,
 } from "./messages";
@@ -17,11 +18,13 @@ export function applyDocumentLocale(
   document.title =
     path === "/register"
       ? registrationMessages[locale].title
-      : path === "/account/workspace"
-        ? workspaceMessages[locale].title
-        : path === "/sign-in"
-          ? session.signInTitle
-          : path === "/account"
-            ? session.accountTitle
-            : messages[locale].title;
+      : path === "/accept-invitation"
+        ? staffMessages[locale].acceptTitle
+        : path === "/account/workspace"
+          ? workspaceMessages[locale].title
+          : path === "/sign-in"
+            ? session.signInTitle
+            : path === "/account"
+              ? session.accountTitle
+              : messages[locale].title;
 }

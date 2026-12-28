@@ -11,8 +11,15 @@ from apps.catalog.application.schedules import (
     weekly_schedule_context,
 )
 from apps.catalog.domain.schedule_exceptions import effective_hours, normalize_date_rule
-from apps.catalog.models import Location, ScheduleException
+from apps.catalog.models import (
+    Location,
+    Provider,
+    ProviderAssignment,
+    ProviderSchedule,
+    ScheduleException,
+)
 from apps.integrations.application.events import record_event
+from apps.workspaces.application.permissions import scope_location_filter
 
 
 def _day_snapshot(workspace_id, location_id, local_date, provider_id):
@@ -95,7 +102,8 @@ def effective_provider_schedule_days(workspace_id, provider_id, location_id, sta
 
 @map_schedule_dependencies()
 def read_date_rule(authority, actor, workspace_id, location_id, local_date, provider_id):
-    authority.require_read(actor, workspace_id)
+    scope = authority.require_read(actor, workspace_id)
+    authority.ensure_location_in_scope(scope, workspace_id, location_id)
     return _day_snapshot(workspace_id, location_id, local_date, provider_id)
 
 
@@ -152,3 +160,76 @@ def replace_date_rule(
             },
         )
         return _day_snapshot(workspace_id, location_id, local_date, provider_id)
+
+
+def authorized_provider_location_schedules(
+    workspace_id, provider_id, start_date, end_date, *, scope, location_id=None
+):
+    """Fetch bounded O(1) multi-location effective daily schedules for an authorized actor."""
+    provider = (
+        Provider.objects.filter(workspace_id=workspace_id, pk=provider_id, is_active=True)
+        .values("id", "display_name")
+        .first()
+    )
+    if provider is None:
+        return None
+    loc_qs = Location.objects.filter(
+        scope_location_filter(scope),
+        workspace_id=workspace_id,
+        is_active=True,
+        pk__in=ProviderAssignment.objects.filter(
+            workspace_id=workspace_id,
+            provider_id=provider_id,
+            service__workspace_id=workspace_id,
+            service__is_active=True,
+            service__booking_model="appointment",
+        ).values("location_id"),
+    )
+    if location_id is not None:
+        loc_qs = loc_qs.filter(pk=location_id)
+    locations = list(loc_qs.order_by("created_at", "id"))
+    if not locations:
+        if location_id is not None or not scope.is_workspace_wide:
+            return None
+        return provider, []
+
+    location_ids = [loc.pk for loc in locations]
+    schedules_by_loc = {
+        row.location_id: row
+        for row in ProviderSchedule.objects.filter(
+            workspace_id=workspace_id,
+            provider_id=provider_id,
+            location_id__in=location_ids,
+        )
+    }
+    rules: dict = {}
+    for rule in ScheduleException.objects.filter(
+        Q(provider_id=provider_id) | Q(provider__isnull=True),
+        workspace_id=workspace_id,
+        location_id__in=location_ids,
+        local_date__range=(start_date, end_date),
+    ):
+        rules[(rule.location_id, rule.local_date, rule.provider_id)] = rule
+
+    days_count = (end_date - start_date).days + 1
+    dates = [start_date + timedelta(days=offset) for offset in range(days_count)]
+    entries = []
+    for loc in locations:
+        week = schedules_by_loc.get(loc.pk)
+        weekly_hours = week.weekly_hours if week else []
+        weekly_breaks = week.weekly_breaks if week else []
+        day_entries = []
+        for local_date in dates:
+            holiday = rules.get((loc.pk, local_date, None))
+            override = rules.get((loc.pk, local_date, provider_id))
+            hours = effective_hours(
+                local_date.isoweekday(),
+                weekly_hours,
+                weekly_breaks,
+                holiday.mode if holiday else "inherit",
+                override.mode if override else "inherit",
+                override.hours if override else [],
+            )
+            day_entries.append({"local_date": local_date, "effective_hours": hours})
+        entries.append({"location": loc, "days": day_entries})
+    return provider, entries

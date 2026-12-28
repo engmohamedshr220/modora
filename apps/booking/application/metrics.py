@@ -4,10 +4,11 @@ from apps.booking.application.authority import BookingNotFound, map_booking_depe
 from apps.booking.domain.metrics import FunnelMilestones, build_onboarding_metrics_summary
 from apps.booking.models import Appointment
 from apps.catalog.models import ProfessionalProfile
-from apps.workspaces.domain.permissions import READ_APPOINTMENTS
+from apps.integrations.domain.credentials import WORKSPACE_METRICS_READ
+from apps.workspaces.domain.permissions import READ_WORKSPACE_METRICS
 from apps.workspaces.models import Workspace, WorkspaceOnboarding
 
-METRICS_READ_PERMISSION = READ_APPOINTMENTS
+METRICS_CREDENTIAL_SCOPE = WORKSPACE_METRICS_READ
 
 
 class OnboardingMetricsService:
@@ -18,7 +19,12 @@ class OnboardingMetricsService:
 
     def read(self, actor, workspace_id):
         with map_booking_dependencies():
-            self.authority.authorize(actor, workspace_id, METRICS_READ_PERMISSION, write=False)
+            self.authority.authorize(
+                actor,
+                workspace_id,
+                READ_WORKSPACE_METRICS,
+                credential_scope=METRICS_CREDENTIAL_SCOPE,
+            )
             workspace = Workspace.objects.filter(id=workspace_id).values("created_at").first()
             if workspace is None:
                 raise BookingNotFound

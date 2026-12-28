@@ -28,6 +28,7 @@ export type AppointmentAvailability = {
   date: string;
   time_zone: string;
   duration_minutes: number;
+  resource_ids?: string[];
   slots: AvailableSlot[];
 };
 
@@ -102,6 +103,7 @@ export async function appointmentAvailability(
   signal: AbortSignal,
   selected: AppointmentOffering,
   date: string,
+  resourceIds: string[] = [],
 ): Promise<AppointmentAvailability> {
   const params = new URLSearchParams({
     service_id: selected.service_id,
@@ -109,6 +111,9 @@ export async function appointmentAvailability(
     location_id: selected.location_id,
     date,
   });
+  if (resourceIds.length > 0) {
+    params.set("resource_ids", [...resourceIds].sort().join(","));
+  }
   const { data } = await requestCatalog(
     "/v1/appointment_availability?" + params,
     locale,

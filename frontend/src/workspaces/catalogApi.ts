@@ -94,6 +94,8 @@ export type LocationRecord = {
   meeting_instructions: LocalizedText | null;
   is_active: boolean;
   is_public: boolean;
+  branch_id?: string | null;
+  department_id?: string | null;
   version: number;
   created_at: string;
   updated_at: string;
@@ -118,6 +120,8 @@ export type LocationInput = {
   meeting_instructions?: LocalizedText | null;
   is_active?: boolean;
   is_public?: boolean;
+  branch_id?: string | null;
+  department_id?: string | null;
   key?: string;
 };
 
@@ -129,6 +133,8 @@ export type LocationPatch = {
   meeting_instructions?: LocalizedText | null;
   is_active?: boolean;
   is_public?: boolean;
+  branch_id?: string | null;
+  department_id?: string | null;
   key?: string;
 };
 
@@ -145,6 +151,8 @@ export type ServiceRecord = {
   currency: string;
   is_active: boolean;
   is_public: boolean;
+  branch_id?: string | null;
+  department_id?: string | null;
   version: number;
   created_at: string;
   updated_at: string;
@@ -243,6 +251,42 @@ export type ProviderAssignmentInput = {
   key?: string;
 };
 
+export type DepartmentProviderAssignmentRecord = {
+  id: string;
+  workspace_id: string;
+  provider_id: string;
+  branch_id: string;
+  department_id: string;
+  is_primary: boolean;
+  version: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type DepartmentProviderAssignmentSnapshot = {
+  assignment: DepartmentProviderAssignmentRecord;
+  etag: string;
+};
+
+export type DepartmentProviderAssignmentPage = {
+  results: DepartmentProviderAssignmentRecord[];
+  next: string | null;
+  previous: string | null;
+};
+
+export type DepartmentProviderAssignmentInput = {
+  provider_id: string;
+  branch_id: string;
+  department_id: string;
+  is_primary?: boolean;
+  key?: string;
+};
+
+export type DepartmentProviderAssignmentPatch = {
+  is_primary: boolean;
+  key?: string;
+};
+
 export type CatalogFieldError = {
   field: string;
   message?: string;
@@ -269,6 +313,7 @@ const locationsBase = "/v1/locations";
 const servicesBase = "/v1/services";
 const providersBase = "/v1/providers";
 const providerAssignmentsBase = "/v1/provider_assignments";
+const departmentProviderAssignmentsBase = "/v1/department_provider_assignments";
 
 function validLocalizedText(value: unknown): value is LocalizedText {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
@@ -377,6 +422,27 @@ function validProviderAssignment(
     ["id", "provider_id", "service_id", "location_id", "created_at"].every(
       (key) => typeof row[key] === "string",
     )
+  );
+}
+
+function validDepartmentProviderAssignment(
+  value: unknown,
+  workspace: string,
+): value is DepartmentProviderAssignmentRecord {
+  if (!value || typeof value !== "object") return false;
+  const row = value as Record<string, unknown>;
+  return (
+    row.workspace_id === workspace &&
+    [
+      "id",
+      "provider_id",
+      "branch_id",
+      "department_id",
+      "created_at",
+      "updated_at",
+    ].every((key) => typeof row[key] === "string") &&
+    typeof row.is_primary === "boolean" &&
+    typeof row.version === "number"
   );
 }
 
@@ -923,7 +989,12 @@ export async function updateService(
 export async function listProviders(
   locale: Locale,
   workspace: string,
-  options: { cursor?: string | null; isActive?: boolean | null },
+  options: {
+    cursor?: string | null;
+    isActive?: boolean | null;
+    branchId?: string;
+    departmentId?: string;
+  },
   signal: AbortSignal,
 ): Promise<ProviderPage> {
   const params = new URLSearchParams({ limit: "25" });
@@ -931,6 +1002,8 @@ export async function listProviders(
   if (options.isActive !== undefined && options.isActive !== null) {
     params.set("is_active", String(options.isActive));
   }
+  if (options.branchId) params.set("branch_id", options.branchId);
+  if (options.departmentId) params.set("department_id", options.departmentId);
   const { data } = await request(
     `${providersBase}?${params}`,
     locale,
@@ -1049,6 +1122,8 @@ export async function listProviderAssignments(
     providerId?: string;
     serviceId?: string;
     locationId?: string;
+    branchId?: string;
+    departmentId?: string;
   },
   signal: AbortSignal,
 ): Promise<ProviderAssignmentPage> {
@@ -1057,6 +1132,8 @@ export async function listProviderAssignments(
   if (options.providerId) params.set("provider_id", options.providerId);
   if (options.serviceId) params.set("service_id", options.serviceId);
   if (options.locationId) params.set("location_id", options.locationId);
+  if (options.branchId) params.set("branch_id", options.branchId);
+  if (options.departmentId) params.set("department_id", options.departmentId);
   const { data } = await request(
     `${providerAssignmentsBase}?${params}`,
     locale,
@@ -1117,6 +1194,140 @@ export async function deleteProviderAssignment(
   if (signal.aborted) throw new DOMException("Aborted", "AbortError");
   await request(
     `${providerAssignmentsBase}/${encodeURIComponent(id)}`,
+    locale,
+    workspace,
+    signal,
+    {
+      method: "DELETE",
+      headers: {
+        "X-CSRFToken": csrf,
+      },
+    },
+  );
+}
+
+export async function listDepartmentProviderAssignments(
+  locale: Locale,
+  workspace: string,
+  options: {
+    cursor?: string | null;
+    providerId?: string;
+    branchId?: string;
+    departmentId?: string;
+    isPrimary?: boolean | null;
+    limit?: number;
+  },
+  signal: AbortSignal,
+): Promise<DepartmentProviderAssignmentPage> {
+  const params = new URLSearchParams({ limit: String(options.limit ?? 25) });
+  if (options.cursor) params.set("cursor", options.cursor);
+  if (options.providerId) params.set("provider_id", options.providerId);
+  if (options.branchId) params.set("branch_id", options.branchId);
+  if (options.departmentId) params.set("department_id", options.departmentId);
+  if (options.isPrimary !== undefined && options.isPrimary !== null) {
+    params.set("is_primary", String(options.isPrimary));
+  }
+  const { data } = await request(
+    `${departmentProviderAssignmentsBase}?${params}`,
+    locale,
+    workspace,
+    signal,
+  );
+  const page = data as DepartmentProviderAssignmentPage;
+  if (
+    !Array.isArray(page?.results) ||
+    !page.results.every((row) =>
+      validDepartmentProviderAssignment(row, workspace),
+    )
+  ) {
+    throw new CatalogError("transport_error");
+  }
+  return {
+    results: page.results,
+    next: cursorFromLink(page.next, departmentProviderAssignmentsBase),
+    previous: cursorFromLink(page.previous, departmentProviderAssignmentsBase),
+  };
+}
+
+export async function createDepartmentProviderAssignment(
+  locale: Locale,
+  workspace: string,
+  input: DepartmentProviderAssignmentInput,
+  signal: AbortSignal,
+): Promise<DepartmentProviderAssignmentSnapshot> {
+  const csrf = await csrfToken(locale);
+  if (signal.aborted) throw new DOMException("Aborted", "AbortError");
+  const { key, ...body } = input;
+  const { data, etag } = await request(
+    departmentProviderAssignmentsBase,
+    locale,
+    workspace,
+    signal,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": csrf,
+        ...(key ? { "Idempotency-Key": key } : {}),
+      },
+      body: JSON.stringify(body),
+    },
+  );
+  if (!validDepartmentProviderAssignment(data, workspace)) {
+    throw new CatalogError("transport_error");
+  }
+  return {
+    assignment: data,
+    etag: etag ?? `"v${data.version}"`,
+  };
+}
+
+export async function updateDepartmentProviderAssignment(
+  locale: Locale,
+  workspace: string,
+  id: string,
+  patch: DepartmentProviderAssignmentPatch,
+  etag: string,
+  signal: AbortSignal,
+): Promise<DepartmentProviderAssignmentSnapshot> {
+  const csrf = await csrfToken(locale);
+  if (signal.aborted) throw new DOMException("Aborted", "AbortError");
+  const { key, ...body } = patch;
+  const { data, etag: nextEtag } = await request(
+    `${departmentProviderAssignmentsBase}/${encodeURIComponent(id)}`,
+    locale,
+    workspace,
+    signal,
+    {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": csrf,
+        "If-Match": etag,
+        ...(key ? { "Idempotency-Key": key } : {}),
+      },
+      body: JSON.stringify(body),
+    },
+  );
+  if (!validDepartmentProviderAssignment(data, workspace) || data.id !== id) {
+    throw new CatalogError("transport_error");
+  }
+  return {
+    assignment: data,
+    etag: nextEtag ?? `"v${data.version}"`,
+  };
+}
+
+export async function deleteDepartmentProviderAssignment(
+  locale: Locale,
+  workspace: string,
+  id: string,
+  signal: AbortSignal,
+): Promise<void> {
+  const csrf = await csrfToken(locale);
+  if (signal.aborted) throw new DOMException("Aborted", "AbortError");
+  await request(
+    `${departmentProviderAssignmentsBase}/${encodeURIComponent(id)}`,
     locale,
     workspace,
     signal,

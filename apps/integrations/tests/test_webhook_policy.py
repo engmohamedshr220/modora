@@ -38,6 +38,63 @@ class WebhookPolicyTests(SimpleTestCase):
             validate_event_types(["workspace.updated", "workspace.created"]),
             ["workspace.created", "workspace.updated"],
         )
+        self.assertEqual(
+            validate_event_types(["lead.updated", "lead.created"]),
+            ["lead.created", "lead.updated"],
+        )
+        self.assertEqual(
+            validate_event_types(
+                [
+                    "payment.refunded",
+                    "payment.failed",
+                    "payment.succeeded",
+                    "payment.initiated",
+                    "billing_record.voided",
+                    "billing_record.issued",
+                ]
+            ),
+            [
+                "billing_record.issued",
+                "billing_record.voided",
+                "payment.failed",
+                "payment.initiated",
+                "payment.refunded",
+                "payment.succeeded",
+            ],
+        )
+        p11_events = [
+            "menu.item_archived",
+            "menu.item_created",
+            "menu.item_published",
+            "menu.item_unpublished",
+            "menu.item_updated",
+            "order.cancelled",
+            "order.completed",
+            "order.confirmed",
+            "order.preparing",
+            "order.ready",
+            "order.submitted",
+        ]
+        self.assertEqual(validate_event_types(list(reversed(p11_events))), p11_events)
+        p12_events = [
+            "case.archived",
+            "case.created",
+            "case.status_changed",
+            "case.updated",
+            "case_document.access_granted",
+            "case_document.access_revoked",
+            "case_document.archived",
+            "case_document.updated",
+            "case_document.uploaded",
+            "case_party.added",
+            "case_party.removed",
+            "case_party.updated",
+            "case_task.cancelled",
+            "case_task.completed",
+            "case_task.created",
+            "case_task.updated",
+        ]
+        self.assertEqual(validate_event_types(list(reversed(p12_events))), p12_events)
         for bad in ([], ["unknown.event"], ["workspace.created", "workspace.created"], "str"):
             with self.assertRaises(ValueError):
                 validate_event_types(bad)

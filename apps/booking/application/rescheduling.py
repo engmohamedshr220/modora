@@ -7,6 +7,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.booking.application.authority import BookingNotFound, map_booking_dependencies
+from apps.booking.application.availability import validate_booking_resources
 from apps.booking.application.decisions import InvalidAppointmentTransition
 from apps.booking.application.notifications import enqueue_appointment_notification
 from apps.booking.application.public_booking import (
@@ -28,15 +29,21 @@ from apps.booking.domain.rescheduling import (
     validate_public_reschedule_identity,
     validate_reschedule_eligibility,
 )
-from apps.booking.models import Appointment
+from apps.booking.models import Appointment, AppointmentResource
 from apps.catalog.application.appointment_offerings import get_appointment_offering
 from apps.catalog.application.ports import RateLimited
+from apps.catalog.application.providers import shared_provider_context
 from apps.catalog.application.publishing import published_profile_workspace_id
 from apps.integrations.application.events import record_event
 from apps.integrations.application.idempotency import IdempotencyOutcome, IdempotencyScope
 from apps.workspaces.application.entitlements import require_module_access
-from apps.workspaces.application.permissions import lock_workspace
-from apps.workspaces.domain.entitlements import APPOINTMENT_BOOKING
+from apps.workspaces.application.permissions import (
+    WORKSPACE_WIDE_SCOPE,
+    lock_workspace,
+    scope_allows_target,
+)
+from apps.workspaces.application.ports import EntitlementRequired
+from apps.workspaces.domain.entitlements import APPOINTMENT_BOOKING, RESOURCE_MANAGEMENT
 from apps.workspaces.domain.permissions import WRITE_APPOINTMENTS
 
 
@@ -48,9 +55,17 @@ class PublicRescheduleCommand:
 
 
 def _record_rescheduled_event(
-    appointment, previous_starts_at, previous_ends_at, request_id, actor_type, actor_id
+    appointment,
+    previous_starts_at,
+    previous_ends_at,
+    request_id,
+    actor_type,
+    actor_id,
+    *,
+    previous_resource_ids=(),
+    resource_ids=(),
 ):
-    snapshot = appointment_snapshot(appointment)
+    snapshot = appointment_snapshot(appointment, resource_ids=resource_ids)
     record_event(
         workspace_id=appointment.workspace_id,
         event_type="appointment.rescheduled",
@@ -64,6 +79,8 @@ def _record_rescheduled_event(
             "service_id": snapshot["service_id"],
             "provider_id": snapshot["provider_id"],
             "location_id": snapshot["location_id"],
+            "previous_resource_ids": [str(uid) for uid in previous_resource_ids],
+            "resource_ids": snapshot["resource_ids"],
             "previous_starts_at": _utc_timestamp(previous_starts_at),
             "previous_ends_at": _utc_timestamp(previous_ends_at),
             "starts_at": snapshot["starts_at"],
@@ -85,6 +102,9 @@ def _apply_reschedule(
     actor_id,
     public=False,
     policy=None,
+    locks=None,
+    resource_ids=None,
+    auth_scope=WORKSPACE_WIDE_SCOPE,
 ):
     now = timezone.now()
     cutoff = policy["public_change_cutoff_minutes"] if policy is not None else None
@@ -99,8 +119,24 @@ def _apply_reschedule(
         )
     except ValueError as error:
         raise InvalidAppointmentTransition from error
-    if new_starts_at == appointment.starts_at:
+    if new_starts_at == appointment.starts_at and resource_ids is None:
         raise InvalidReservationStart
+    existing_resource_ids = tuple(
+        sorted(
+            appointment.resource_links.values_list("resource_id", flat=True),
+            key=str,
+        )
+    )
+    target_resource_ids = existing_resource_ids if resource_ids is None else resource_ids
+    if new_starts_at == appointment.starts_at and target_resource_ids == existing_resource_ids:
+        raise InvalidReservationStart
+    if target_resource_ids:
+        try:
+            require_module_access(workspace_id, RESOURCE_MANAGEMENT)
+        except EntitlementRequired as error:
+            if public:
+                raise BookingNotFound from error
+            raise
     offering = get_appointment_offering(
         workspace_id,
         appointment.service_id,
@@ -110,12 +146,34 @@ def _apply_reschedule(
     )
     if offering is None:
         raise BookingNotFound if public else BookingConflict
+    if target_resource_ids:
+        if resource_ids is None:
+            validate_booking_resources(
+                workspace_id,
+                appointment.location_id,
+                target_resource_ids,
+                auth_scope=WORKSPACE_WIDE_SCOPE,
+                missing_error=BookingNotFound if public else BookingConflict,
+            )
+        else:
+            validate_booking_resources(
+                workspace_id,
+                appointment.location_id,
+                target_resource_ids,
+                auth_scope=auth_scope,
+                missing_error=BookingNotFound,
+            )
+    if locks is not None:
+        linked_account_id, _ = shared_provider_context(workspace_id, offering.provider_id)
+        if linked_account_id is not None:
+            locks.lock_shared_provider(linked_account_id)
     slot = reservation_slot(
         workspace_id,
         offering,
         new_starts_at,
         now,
         exclude_appointment_id=appointment.pk,
+        resource_ids=target_resource_ids,
     )
     previous_starts_at = appointment.starts_at
     previous_ends_at = appointment.ends_at
@@ -141,11 +199,40 @@ def _apply_reschedule(
             "updated_at",
         ]
     )
+    if resource_ids is not None and target_resource_ids != existing_resource_ids:
+        removed = set(existing_resource_ids) - set(target_resource_ids)
+        added = [rid for rid in target_resource_ids if rid not in set(existing_resource_ids)]
+        if removed:
+            AppointmentResource.objects.filter(
+                workspace_id=workspace_id, appointment=appointment, resource_id__in=removed
+            ).delete()
+        if added:
+            AppointmentResource.objects.bulk_create(
+                [
+                    AppointmentResource(
+                        workspace_id=workspace_id,
+                        appointment=appointment,
+                        resource_id=rid,
+                    )
+                    for rid in added
+                ]
+            )
     _record_rescheduled_event(
-        appointment, previous_starts_at, previous_ends_at, request_id, actor_type, actor_id
+        appointment,
+        previous_starts_at,
+        previous_ends_at,
+        request_id,
+        actor_type,
+        actor_id,
+        previous_resource_ids=existing_resource_ids,
+        resource_ids=target_resource_ids,
     )
     enqueue_appointment_notification(appointment, "rescheduled")
-    return 200, _public_snapshot(appointment) if public else appointment_snapshot(appointment)
+    return 200, (
+        _public_snapshot(appointment)
+        if public
+        else appointment_snapshot(appointment, resource_ids=target_resource_ids)
+    )
 
 
 class RescheduleService:
@@ -156,24 +243,37 @@ class RescheduleService:
 
     @map_booking_dependencies()
     def reschedule(
-        self, actor, workspace_id, appointment_id, starts_at, request_id, *, idempotency_key=None
+        self,
+        actor,
+        workspace_id,
+        appointment_id,
+        starts_at,
+        request_id,
+        *,
+        idempotency_key=None,
+        resource_ids=None,
     ):
         self.authority.authorize(actor, workspace_id, WRITE_APPOINTMENTS, write=True)
         new_starts_at = normalized_reservation_start(starts_at)
         with transaction.atomic():
             self.locks.set_timeout()
-            actor_type, actor_id = self.authority.authorize(
+            actor_type, actor_id, auth_scope = self.authority.authorize_scoped(
                 actor, workspace_id, WRITE_APPOINTMENTS, write=True, lock=True
             )
             require_module_access(workspace_id, APPOINTMENT_BOOKING)
 
             def _apply():
                 appointment = (
-                    Appointment.objects.select_for_update()
+                    Appointment.objects.select_related("location")
+                    .select_for_update(of=("self",))
                     .filter(workspace_id=workspace_id, pk=appointment_id)
                     .first()
                 )
-                if appointment is None:
+                if appointment is None or not scope_allows_target(
+                    auth_scope,
+                    branch_id=appointment.location.branch_id,
+                    department_id=appointment.location.department_id,
+                ):
                     raise BookingNotFound
                 return _apply_reschedule(
                     workspace_id,
@@ -182,6 +282,9 @@ class RescheduleService:
                     request_id,
                     actor_type=actor_type,
                     actor_id=actor_id,
+                    locks=self.locks,
+                    resource_ids=resource_ids,
+                    auth_scope=auth_scope,
                 )
 
             if idempotency_key is None:
@@ -200,6 +303,8 @@ class RescheduleService:
                 "appointment_id": str(appointment_id),
                 "starts_at": _utc_timestamp(new_starts_at),
             }
+            if resource_ids is not None:
+                payload["resource_ids"] = [str(uid) for uid in resource_ids]
             return self.idempotency.run_atomic(scope, idempotency_key, payload, _apply)
 
 
@@ -288,5 +393,6 @@ class PublicRescheduleService:
                     actor_id=appointment.pk,
                     public=True,
                     policy=policy,
+                    locks=self.locks,
                 ),
             )

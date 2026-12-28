@@ -1,6 +1,13 @@
 import type { Locale } from "../i18n/messages";
 import { CatalogError, requestCatalog, type LocalizedText } from "./catalogApi";
 
+export type CalendarResourceSummary = {
+  id: string;
+  code: string;
+  resource_type: string;
+  name: LocalizedText;
+};
+
 export type AppointmentCalendarItem = {
   id: string;
   service_id: string;
@@ -11,6 +18,8 @@ export type AppointmentCalendarItem = {
   location_name: LocalizedText;
   customer_id: string | null;
   customer_name: string | null;
+  resource_ids?: string[];
+  resources?: CalendarResourceSummary[];
   starts_at: string;
   ends_at: string;
   local_starts_at: string;
@@ -34,6 +43,7 @@ export type CalendarQuery = {
   startsFrom: string;
   startsTo: string;
   status?: string;
+  resourceId?: string;
   cursor?: string | null;
   limit?: number;
 };
@@ -81,6 +91,7 @@ export async function getAppointmentCalendar(
     starts_to: query.startsTo,
   });
   if (query.status) params.set("status", query.status);
+  if (query.resourceId) params.set("resource_id", query.resourceId);
   if (query.cursor) params.set("cursor", query.cursor);
   if (query.limit) params.set("limit", String(query.limit));
   const { data } = await requestCatalog(

@@ -34,7 +34,7 @@ class ApiCredential(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     workspace = models.ForeignKey("workspaces.Workspace", on_delete=models.PROTECT)
     label = models.CharField(max_length=80)
-    scope_mask = models.PositiveSmallIntegerField()
+    scope_mask = models.PositiveBigIntegerField()
     secret_digest = models.CharField(max_length=64, unique=True, editable=False)
     created_at = models.DateTimeField()
     expires_at = models.DateTimeField()
@@ -43,7 +43,7 @@ class ApiCredential(models.Model):
     class Meta:
         constraints = [
             models.CheckConstraint(
-                condition=models.Q(scope_mask__gte=1, scope_mask__lte=1023),
+                condition=models.Q(scope_mask__gte=1, scope_mask__lte=1099511627775),
                 name="api_cred_valid_scopes",
             ),
             models.CheckConstraint(

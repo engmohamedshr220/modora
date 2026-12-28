@@ -46,6 +46,11 @@ class ProviderAdmission(_CatalogAdmission):
         super().__init__(url, namespace, "catalog.providers.limit", "CATALOG_PROVIDER_LIMITS")
 
 
+class ResourceAdmission(_CatalogAdmission):
+    def __init__(self, url, namespace):
+        super().__init__(url, namespace, "catalog.resources.limit", "CATALOG_RESOURCE_LIMITS")
+
+
 class PublicProfileAdmission:
     def __init__(self, url, namespace):
         self.limiter = SharedRateLimiter(url, namespace, "catalog.public_profile.limit")

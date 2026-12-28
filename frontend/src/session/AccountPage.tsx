@@ -1,10 +1,16 @@
 import { flushSync } from "react-dom";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  organizationMessages,
   sessionMessages,
+  staffMessages,
   workspaceMessages,
   type Locale,
 } from "../i18n/messages";
+import {
+  listAccessibleWorkspaces,
+  type AccessibleWorkspaceItem,
+} from "../workspaces/staffApi";
 import {
   currentSession,
   recordActivity,
@@ -15,7 +21,10 @@ import {
 
 export function AccountPage({ locale }: { locale: Locale }) {
   const copy = sessionMessages[locale];
+  const staffCopy = staffMessages[locale];
+  const orgCopy = organizationMessages[locale];
   const [session, setSession] = useState<CurrentSession | null>(null);
+  const [workspaces, setWorkspaces] = useState<AccessibleWorkspaceItem[]>([]);
   const [failed, setFailed] = useState(false);
   const [actionFailed, setActionFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -37,6 +46,13 @@ export function AccountPage({ locale }: { locale: Locale }) {
         }
         setSession(current);
         setFailed(false);
+        void listAccessibleWorkspaces(locale, { signal: controller.signal })
+          .then((page) => {
+            if (!controller.signal.aborted) setWorkspaces(page.results);
+          })
+          .catch(() => {
+            if (!controller.signal.aborted) setWorkspaces([]);
+          });
       })
       .catch(() => {
         if (!controller.signal.aborted) setFailed(true);
@@ -47,6 +63,7 @@ export function AccountPage({ locale }: { locale: Locale }) {
     generation.current += 1;
     pending.current?.abort();
     setSession(null);
+    setWorkspaces([]);
     setFailed(false);
     if (document.visibilityState !== "hidden") check();
   }, [check]);
@@ -57,7 +74,10 @@ export function AccountPage({ locale }: { locale: Locale }) {
     const hide = () => {
       generation.current += 1;
       pending.current?.abort();
-      flushSync(() => setSession(null));
+      flushSync(() => {
+        setSession(null);
+        setWorkspaces([]);
+      });
     };
     const show = (event: PageTransitionEvent) => {
       if (event.persisted) revalidate();
@@ -148,6 +168,40 @@ export function AccountPage({ locale }: { locale: Locale }) {
           <p>
             <a href="/account/workspace">{workspaceMessages[locale].link}</a>
           </p>
+          {workspaces.length > 0 && (
+            <section aria-labelledby="accessible-workspaces-heading">
+              <h2 id="accessible-workspaces-heading">
+                {staffCopy.workspacesHeading}
+              </h2>
+              <ul className="location-list">
+                {workspaces.map((item) => (
+                  <li key={item.workspace.id} className="location-card">
+                    <div className="location-card-header">
+                      <bdi>{item.workspace.name}</bdi>
+                      <div className="location-badges">
+                        <span className="location-badge">
+                          {staffCopy.roles[item.membership.role]}
+                        </span>
+                        {(item.membership.branch_id ||
+                          item.membership.department_id) && (
+                          <span className="location-badge">
+                            {item.membership.department_id
+                              ? orgCopy.scopeDepartment
+                              : orgCopy.scopeBranch}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <a
+                      href={`/account/workspace?workspace=${encodeURIComponent(item.workspace.id)}`}
+                    >
+                      {staffCopy.openWorkspace}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           <div className="registration-actions">
             <button
               type="button"

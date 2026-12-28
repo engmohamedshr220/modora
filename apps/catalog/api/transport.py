@@ -182,6 +182,46 @@ def assignment_problem(request, code, *, fields=(), retry=None, allow=None):
     return problem_response(request, code, status, en, ar, errors=errors, retry=retry, allow=allow)
 
 
+RESOURCE_PROBLEM_OVERRIDES = {
+    "not_found": (404, "Bookable resource not found.", "المورد القابل للحجز غير موجود."),
+    "conflict": (
+        409,
+        "A bookable resource with this code already exists at this location.",
+        "يوجد مورد قابل للحجز بهذا الرمز بالفعل في هذا الموقع.",
+    ),
+    "invalid_state_transition": (
+        409,
+        "This bookable resource cannot transition from its current status.",
+        "لا يمكن تغيير حالة هذا المورد من حالته الحالية.",
+    ),
+    "precondition_failed": (
+        412,
+        "Reload and review the latest bookable resource.",
+        "أعد تحميل المورد الأخير وراجعه.",
+    ),
+    "precondition_required": (
+        428,
+        "Read the current bookable resource and retry with its ETag.",
+        "اقرأ المورد الحالي وأعد المحاولة باستخدام وسمه.",
+    ),
+    "entitlement_required": (
+        403,
+        "This module is not enabled for the workspace.",
+        "هذه الوحدة غير مفعلة لمساحة العمل.",
+    ),
+}
+
+
+def resource_problem(request, code, *, fields=(), retry=None, allow=None):
+    status, en, ar = RESOURCE_PROBLEM_OVERRIDES.get(code) or PROBLEMS[code]
+    arabic = locale_for(request) == "ar"
+    errors = [
+        {"field": field, "code": reason, "message": FIELDS[reason][int(arabic)]}
+        for field, reason in fields
+    ]
+    return problem_response(request, code, status, en, ar, errors=errors, retry=retry, allow=allow)
+
+
 def profile_guard(request):
     if request.method not in ("GET", "PATCH"):
         return profile_problem(request, "method_not_allowed", allow="GET, PATCH")

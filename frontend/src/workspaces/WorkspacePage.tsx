@@ -7,7 +7,14 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import {
+  billingMessages,
+  legalCasesMessages,
+  menuMessages,
+  ordersMessages,
+  organizationMessages,
+  paymentsMessages,
   settingsMessages,
+  staffMessages,
   workspaceMessages,
   type Locale,
 } from "../i18n/messages";
@@ -29,14 +36,29 @@ import {
 import { WorkspaceSettings } from "./WorkspaceSettings";
 import { WorkspaceProfile } from "./WorkspaceProfile";
 import { WorkspaceLocations } from "./WorkspaceLocations";
+import { WorkspaceResources } from "./WorkspaceResources";
 import { WorkspaceServices } from "./WorkspaceServices";
 import { WorkspaceAppointmentPolicy } from "./WorkspaceAppointmentPolicy";
 import { WorkspaceAppointmentAvailability } from "./WorkspaceAppointmentAvailability";
 import { WorkspaceAppointmentRequests } from "./WorkspaceAppointmentRequests";
 import { WorkspaceAppointmentCalendar } from "./WorkspaceAppointmentCalendar";
+import { WorkspaceOccurrences } from "./WorkspaceOccurrences";
+import { WorkspaceCapacityHolds } from "./WorkspaceCapacityHolds";
 import { WorkspaceSchedule } from "./WorkspaceSchedule";
+import { WorkspaceScheduleCoordination } from "./WorkspaceScheduleCoordination";
+import { WorkspaceFreeBusySharing } from "./WorkspaceFreeBusySharing";
+import { WorkspaceOrgCoordination } from "./WorkspaceOrgCoordination";
 import { WorkspaceProviders } from "./WorkspaceProviders";
 import { WorkspaceCustomers } from "./WorkspaceCustomers";
+import { WorkspaceBilling, type StartCheckoutDetail } from "./WorkspaceBilling";
+import { WorkspaceMenu } from "./WorkspaceMenu";
+import { WorkspaceOrders } from "./WorkspaceOrders";
+import { WorkspaceCases } from "./WorkspaceCases";
+import { WorkspaceCaseTasks } from "./WorkspaceCaseTasks";
+import { WorkspacePayments } from "./WorkspacePayments";
+import { WorkspaceDeals } from "./WorkspaceDeals";
+import { WorkspaceFollowUps } from "./WorkspaceFollowUps";
+import { WorkspaceLeads } from "./WorkspaceLeads";
 import { WorkspaceOnboarding } from "./WorkspaceOnboarding";
 import { WorkspaceCredentials } from "./WorkspaceCredentials";
 import { WorkspaceWebhooks } from "./WorkspaceWebhooks";
@@ -44,6 +66,18 @@ import { WorkspaceWebhookDeliveries } from "./WorkspaceWebhookDeliveries";
 import { WorkspaceDailySummary } from "./WorkspaceDailySummary";
 import { WorkspacePlanAccess } from "./WorkspacePlanAccess";
 import { WorkspaceSupportAccess } from "./WorkspaceSupportAccess";
+import { WorkspaceOrganization } from "./WorkspaceOrganization";
+import { WorkspaceTeam } from "./WorkspaceTeam";
+import { WorkspaceShell } from "./WorkspaceShell";
+import {
+  readInitialAppKey,
+  syncAppKeyToUrl,
+  type WorkspaceAppKey,
+} from "./workspaceApps";
+import {
+  listAccessibleWorkspaces,
+  type AccessibleWorkspaceItem,
+} from "./staffApi";
 import {
   fetchWorkspacePlanAccess,
   type WorkspacePlanAccessSnapshot,
@@ -52,17 +86,38 @@ import { useWorkspaceSettings } from "./useWorkspaceSettings";
 
 export function WorkspacePage({ locale }: { locale: Locale }) {
   const copy = workspaceMessages[locale];
+  const staffCopy = staffMessages[locale];
+  const orgCopy = organizationMessages[locale];
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [snapshot, setSnapshot] = useState<SettingsSnapshot | null>(null);
+  const [staffContext, setStaffContext] =
+    useState<AccessibleWorkspaceItem | null>(null);
+  const [accessibleWorkspaces, setAccessibleWorkspaces] = useState<
+    AccessibleWorkspaceItem[]
+  >([]);
+  const [checkoutDraft, setCheckoutDraft] =
+    useState<StartCheckoutDetail | null>(null);
   const [planAccessState, setPlanAccessState] = useState<{
     workspaceId: string;
     data: WorkspacePlanAccessSnapshot | null;
   } | null>(null);
+  const activeWorkspaceId = workspace?.id ?? staffContext?.workspace.id ?? null;
   const planAccess =
-    workspace && planAccessState?.workspaceId === workspace.id
+    activeWorkspaceId && planAccessState?.workspaceId === activeWorkspaceId
       ? planAccessState.data
       : null;
   const [scopeDenied, setScopeDenied] = useState(false);
+  const [activeApp, setActiveApp] = useState<WorkspaceAppKey>(() =>
+    readInitialAppKey(),
+  );
+  const selectApp = useCallback((next: WorkspaceAppKey) => {
+    setActiveApp(next);
+    syncAppKeyToUrl(next);
+  }, []);
+  const showModule = useCallback(
+    (key: WorkspaceAppKey) => activeApp === "all" || activeApp === key,
+    [activeApp],
+  );
   const [session, setSession] = useState<CurrentSession | null>(null);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -97,11 +152,11 @@ export function WorkspacePage({ locale }: { locale: Locale }) {
   }, [locale]);
 
   useEffect(() => {
-    if (!workspace) {
+    if (!activeWorkspaceId) {
       return;
     }
     let cancelled = false;
-    const workspaceId = workspace.id;
+    const workspaceId = activeWorkspaceId;
     fetchWorkspacePlanAccess(workspaceId)
       .then(({ data }) => {
         if (!cancelled) setPlanAccessState({ workspaceId, data });
@@ -112,7 +167,7 @@ export function WorkspacePage({ locale }: { locale: Locale }) {
     return () => {
       cancelled = true;
     };
-  }, [workspace]);
+  }, [activeWorkspaceId]);
 
   const conceal = useCallback(() => {
     generation.current += 1;
@@ -124,6 +179,9 @@ export function WorkspacePage({ locale }: { locale: Locale }) {
     setSession(null);
     setWorkspace(null);
     setSnapshot(null);
+    setStaffContext(null);
+    setAccessibleWorkspaces([]);
+    setCheckoutDraft(null);
     setScopeDenied(false);
     setFailed(false);
   }, [concealEditor]);
@@ -161,6 +219,54 @@ export function WorkspacePage({ locale }: { locale: Locale }) {
           controller.signal,
         );
         if (controller.signal.aborted) return;
+        let accessibleList: AccessibleWorkspaceItem[] = [];
+        try {
+          const accessiblePage = await listAccessibleWorkspaces(
+            localeRef.current,
+            { signal: controller.signal },
+          );
+          accessibleList = accessiblePage.results;
+        } catch {
+          if (controller.signal.aborted) return;
+          accessibleList = [];
+        }
+        if (controller.signal.aborted) return;
+        const requestedId = new URLSearchParams(window.location.search).get(
+          "workspace",
+        );
+        const requestedStaff = requestedId
+          ? accessibleList.find(
+              (item) =>
+                item.workspace.id === requestedId &&
+                item.membership.role !== "owner",
+            )
+          : undefined;
+        const fallbackStaff =
+          !owned && !requestedId
+            ? accessibleList.find((item) => item.membership.role !== "owner")
+            : undefined;
+        const selectedStaff = requestedStaff ?? fallbackStaff ?? null;
+        if (requestedId && requestedId !== owned?.id && !selectedStaff) {
+          resetEditor();
+          setSession(current);
+          setAccessibleWorkspaces(accessibleList);
+          setScopeDenied(true);
+          setReady(true);
+          return;
+        }
+        if (selectedStaff) {
+          resetEditor();
+          setSession(current);
+          setAccessibleWorkspaces(accessibleList);
+          setStaffContext(selectedStaff);
+          setWorkspace(null);
+          setSnapshot(null);
+          commandRef.current = null;
+          setAttempt(null);
+          setFailed(false);
+          setReady(true);
+          return;
+        }
         let verified: SettingsSnapshot | null = null;
         if (owned) {
           try {
@@ -186,6 +292,8 @@ export function WorkspacePage({ locale }: { locale: Locale }) {
         }
         if (controller.signal.aborted) return;
         setSession(current);
+        setAccessibleWorkspaces(accessibleList);
+        setStaffContext(null);
         setWorkspace(verified?.workspace ?? null);
         setSnapshot(verified);
         if (verified) acceptEditor(verified);
@@ -353,144 +461,856 @@ export function WorkspacePage({ locale }: { locale: Locale }) {
     }
   }
 
+  const hasWorkspaceShell = Boolean(
+    ready && ((staffContext && session) || (workspace && snapshot)),
+  );
+
   return (
-    <section className="registration">
-      <h1>{copy.heading}</h1>
-      <p>
-        <a href="/account">{copy.back}</a>
-      </p>
+    <section
+      className={
+        hasWorkspaceShell ? "registration workspace-container" : "registration"
+      }
+    >
+      <div className="workspace-page-top">
+        <h1>{copy.heading}</h1>
+        <p>
+          <a href="/account">{copy.back}</a>
+        </p>
+      </div>
       {!ready && !failed && <p role="status">{copy.loading}</p>}
       {ready && scopeDenied && (
-        <p role="alert">{settingsMessages[locale].unavailable}</p>
+        <p role="alert">
+          {new URLSearchParams(window.location.search).get("workspace")
+            ? staffCopy.authorityLost
+            : settingsMessages[locale].unavailable}
+        </p>
       )}
-      {ready && workspace && snapshot && (
-        <>
-          <h2 tabIndex={-1} ref={heading}>
-            {copy.saved}
-          </h2>
-          <p>
-            <bdi>{workspace.name}</bdi>
-          </p>
-          <p>
-            {copy.identifier} <bdi>{workspace.id}</bdi>
-          </p>
-          <WorkspaceSettings locale={locale} editor={editor} />
-          {session && (
+      {ready && staffContext && session && (
+        <WorkspaceShell
+          locale={locale}
+          workspaceName={staffContext.workspace.name}
+          roleLabel={staffCopy.roles[staffContext.membership.role]}
+          activeApp={activeApp}
+          onSelectApp={selectApp}
+        >
+          <div className="location-card">
+            <div className="location-card-header">
+              <h2>
+                <bdi>{staffContext.workspace.name}</bdi>
+              </h2>
+              <span className="location-badge">
+                {staffCopy.roles[staffContext.membership.role]}
+              </span>
+              {(staffContext.membership.branch_id ||
+                staffContext.membership.department_id) && (
+                <span className="location-badge">
+                  {staffContext.membership.department_id
+                    ? orgCopy.scopeDepartment
+                    : orgCopy.scopeBranch}
+                </span>
+              )}
+            </div>
+            <p className="profile-hint">{staffCopy.staffNotice}</p>
+            <p>
+              {copy.identifier} <bdi>{staffContext.workspace.id}</bdi>
+            </p>
+            {accessibleWorkspaces.length > 1 && (
+              <div className="registration-actions">
+                {accessibleWorkspaces.map((item) => (
+                  <a
+                    key={item.workspace.id}
+                    href={`/account/workspace?workspace=${encodeURIComponent(item.workspace.id)}`}
+                  >
+                    <bdi>{item.workspace.name}</bdi> (
+                    {staffCopy.roles[item.membership.role]})
+                  </a>
+                ))}
+              </div>
+            )}
+          </div>
+          {showModule("appointments") && (
             <>
-              <WorkspaceProfile
-                key={"profile:" + workspace.id + ":" + session.account.email}
-                locale={locale}
-                workspace={workspace.id}
-              />
-              <WorkspaceLocations
-                key={"locations:" + workspace.id + ":" + session.account.email}
-                locale={locale}
-                workspace={workspace.id}
-                defaultTimeZone={workspace.time_zone}
-              />
-              <WorkspaceServices
-                key={"services:" + workspace.id + ":" + session.account.email}
-                locale={locale}
-                workspace={workspace.id}
-                defaultCurrency={workspace.currency}
-              />
-              <WorkspaceProviders
-                key={"providers:" + workspace.id + ":" + session.account.email}
-                locale={locale}
-                workspace={workspace.id}
-              />
-              <WorkspaceSchedule
-                key={"schedule:" + workspace.id + ":" + session.account.email}
-                locale={locale}
-                workspace={workspace.id}
-              />
-              <WorkspaceAppointmentPolicy
-                key={
-                  "booking-policy:" + workspace.id + ":" + session.account.email
-                }
-                locale={locale}
-                workspace={workspace.id}
-              />
               <WorkspaceAppointmentAvailability
                 key={
-                  "availability:" + workspace.id + ":" + session.account.email
+                  "staff-availability:" +
+                  staffContext.workspace.id +
+                  ":" +
+                  session.account.email
                 }
                 locale={locale}
-                workspace={workspace.id}
+                workspace={staffContext.workspace.id}
               />
               <WorkspaceAppointmentRequests
                 key={
-                  "appointment-requests:" +
-                  workspace.id +
+                  "staff-requests:" +
+                  staffContext.workspace.id +
                   ":" +
                   session.account.email
                 }
                 locale={locale}
-                workspace={workspace.id}
+                workspace={staffContext.workspace.id}
               />
               <WorkspaceAppointmentCalendar
                 key={
-                  "appointment-calendar:" +
-                  workspace.id +
+                  "staff-calendar:" +
+                  staffContext.workspace.id +
                   ":" +
                   session.account.email
                 }
                 locale={locale}
-                workspace={workspace.id}
+                workspace={staffContext.workspace.id}
               />
               <WorkspaceCustomers
-                key={"customers:" + workspace.id + ":" + session.account.email}
-                locale={locale}
-                workspace={workspace.id}
-              />
-              <WorkspaceOnboarding
-                key={"onboarding:" + workspace.id + ":" + session.account.email}
-                locale={locale}
-                workspace={workspace.id}
-              />
-              <WorkspaceCredentials
-                key={"cred:" + workspace.id + ":" + session.account.email}
-                locale={locale}
-                workspace={workspace.id}
-              />
-              <WorkspaceWebhooks
-                key={"webhooks:" + workspace.id + ":" + session.account.email}
-                locale={locale}
-                workspace={workspace.id}
-              />
-              <WorkspaceWebhookDeliveries
-                key={"deliveries:" + workspace.id + ":" + session.account.email}
-                locale={locale}
-                workspace={workspace.id}
-              />
-              <WorkspaceDailySummary
                 key={
-                  "daily-summary:" + workspace.id + ":" + session.account.email
+                  "staff-customers:" +
+                  staffContext.workspace.id +
+                  ":" +
+                  session.account.email
                 }
                 locale={locale}
-                workspace={workspace.id}
-              />
-              {planAccess && (
-                <WorkspacePlanAccess
-                  key={
-                    "plan-access:" + workspace.id + ":" + session.account.email
-                  }
-                  locale={locale}
-                  snapshot={planAccess}
-                />
-              )}
-              <WorkspaceSupportAccess
-                key={
-                  "support-access:" + workspace.id + ":" + session.account.email
-                }
-                locale={locale}
-                workspace={workspace.id}
+                workspace={staffContext.workspace.id}
               />
             </>
           )}
-        </>
+          {showModule("capacity") && (
+            <>
+              <WorkspaceOccurrences
+                key={
+                  "staff-occurrences:" +
+                  staffContext.workspace.id +
+                  ":" +
+                  session.account.email
+                }
+                locale={locale}
+                workspace={staffContext.workspace.id}
+                canWrite={false}
+              />
+              <WorkspaceCapacityHolds
+                key={
+                  "staff-capacity-holds:" +
+                  staffContext.workspace.id +
+                  ":" +
+                  session.account.email
+                }
+                locale={locale}
+                workspace={staffContext.workspace.id}
+              />
+            </>
+          )}
+          {showModule("teams") && (
+            <>
+              <WorkspaceScheduleCoordination
+                key={
+                  "staff-coordination:" +
+                  staffContext.workspace.id +
+                  ":" +
+                  session.account.email
+                }
+                locale={locale}
+                workspace={staffContext.workspace.id}
+              />
+              <WorkspaceOrgCoordination
+                key={
+                  "staff-org-coordination:" +
+                  staffContext.workspace.id +
+                  ":" +
+                  session.account.email
+                }
+                locale={locale}
+                workspace={staffContext.workspace.id}
+              />
+              <WorkspaceFreeBusySharing
+                key={
+                  "staff-free-busy:" +
+                  staffContext.workspace.id +
+                  ":" +
+                  session.account.email
+                }
+                locale={locale}
+                workspace={staffContext.workspace.id}
+                canManage={false}
+              />
+            </>
+          )}
+          {showModule("crm") && (
+            <>
+              <WorkspaceLeads
+                key={
+                  "staff-leads:" +
+                  staffContext.workspace.id +
+                  ":" +
+                  session.account.email
+                }
+                locale={locale}
+                workspace={staffContext.workspace.id}
+                canWrite={staffContext.membership.role !== "provider"}
+                branchId={staffContext.membership.branch_id}
+                departmentId={staffContext.membership.department_id}
+                workspaceWide={
+                  staffContext.membership.branch_id === null &&
+                  staffContext.membership.department_id === null
+                }
+              />
+              <WorkspaceDeals
+                key={
+                  "staff-deals:" +
+                  staffContext.workspace.id +
+                  ":" +
+                  staffContext.membership.role +
+                  ":" +
+                  staffContext.membership.branch_id +
+                  ":" +
+                  staffContext.membership.department_id +
+                  ":" +
+                  session.account.email
+                }
+                locale={locale}
+                workspace={staffContext.workspace.id}
+                timeZone={staffContext.workspace.time_zone}
+                canWrite={staffContext.membership.role !== "provider"}
+                actorMembershipId={staffContext.membership.id}
+              />
+              <WorkspaceFollowUps
+                key={
+                  "staff-follow-ups:" +
+                  staffContext.workspace.id +
+                  ":" +
+                  staffContext.membership.role +
+                  ":" +
+                  staffContext.membership.branch_id +
+                  ":" +
+                  staffContext.membership.department_id +
+                  ":" +
+                  session.account.email
+                }
+                locale={locale}
+                workspace={staffContext.workspace.id}
+                timeZone={staffContext.workspace.time_zone}
+                canManage={staffContext.membership.role !== "provider"}
+                actorMembershipId={staffContext.membership.id}
+              />
+            </>
+          )}
+          {showModule("resources") && (
+            <WorkspaceResources
+              key={
+                "staff-resources:" +
+                staffContext.workspace.id +
+                ":" +
+                session.account.email
+              }
+              locale={locale}
+              workspace={staffContext.workspace.id}
+              canWrite={false}
+            />
+          )}
+          {showModule("payments") &&
+            planAccess?.modules.some(
+              (module) =>
+                String(module.module_code) === "billing" && module.is_enabled,
+            ) && (
+              <WorkspaceBilling
+                key={
+                  "staff-billing:" +
+                  staffContext.workspace.id +
+                  ":" +
+                  session.account.email
+                }
+                locale={locale}
+                workspace={staffContext.workspace.id}
+                defaultCurrency={staffContext.workspace.currency}
+                canWrite={staffContext.membership.role !== "provider"}
+                onStartCheckout={setCheckoutDraft}
+              />
+            )}
+          {showModule("payments") &&
+            planAccess?.modules.some(
+              (module) =>
+                String(module.module_code) === "payments" && module.is_enabled,
+            ) && (
+              <WorkspacePayments
+                key={
+                  "staff-payments:" +
+                  staffContext.workspace.id +
+                  ":" +
+                  session.account.email
+                }
+                locale={locale}
+                workspace={staffContext.workspace.id}
+                defaultCurrency={staffContext.workspace.currency}
+                canWrite={staffContext.membership.role !== "provider"}
+                canConfigureGateways={false}
+                canRefund={false}
+                checkoutDraft={checkoutDraft}
+              />
+            )}
+          {showModule("orders") &&
+            planAccess?.modules.some(
+              (module) =>
+                String(module.module_code) === "orders" && module.is_enabled,
+            ) && (
+              <>
+                <WorkspaceMenu
+                  key={
+                    "staff-menu:" +
+                    staffContext.workspace.id +
+                    ":" +
+                    session.account.email
+                  }
+                  locale={locale}
+                  workspace={staffContext.workspace.id}
+                  defaultCurrency={staffContext.workspace.currency}
+                  canWrite={false}
+                />
+                <WorkspaceOrders
+                  key={
+                    "staff-orders:" +
+                    staffContext.workspace.id +
+                    ":" +
+                    session.account.email
+                  }
+                  locale={locale}
+                  workspace={staffContext.workspace.id}
+                  defaultCurrency={staffContext.workspace.currency}
+                  canWrite
+                />
+              </>
+            )}
+          {showModule("legal") &&
+            planAccess?.modules.some(
+              (module) =>
+                String(module.module_code) === "legal" && module.is_enabled,
+            ) && (
+              <>
+                <WorkspaceCases
+                  key={
+                    "staff-cases:" +
+                    staffContext.workspace.id +
+                    ":" +
+                    session.account.email
+                  }
+                  locale={locale}
+                  workspace={staffContext.workspace.id}
+                  canWrite
+                  isOwner={false}
+                />
+                <WorkspaceCaseTasks
+                  key={
+                    "staff-legal-tasks:" +
+                    staffContext.workspace.id +
+                    ":" +
+                    session.account.email
+                  }
+                  locale={locale}
+                  workspace={staffContext.workspace.id}
+                  canWrite
+                />
+              </>
+            )}
+        </WorkspaceShell>
       )}
-      {ready && !workspace && !scopeDenied && (
+      {ready && workspace && snapshot && (
+        <WorkspaceShell
+          locale={locale}
+          workspaceName={workspace.name}
+          roleLabel={staffCopy.roles.owner}
+          activeApp={activeApp}
+          onSelectApp={selectApp}
+        >
+          {(activeApp === "all" || activeApp === "overview") && (
+            <div className="workspace-summary-card">
+              <h2 tabIndex={-1} ref={heading}>
+                {copy.saved}
+              </h2>
+              <p>
+                <bdi>{workspace.name}</bdi>
+              </p>
+              <p>
+                {copy.identifier} <bdi>{workspace.id}</bdi>
+              </p>
+            </div>
+          )}
+          {showModule("settings") && (
+            <WorkspaceSettings locale={locale} editor={editor} />
+          )}
+          {session && (
+            <>
+              {showModule("appointments") && (
+                <>
+                  <WorkspaceProfile
+                    key={
+                      "profile:" + workspace.id + ":" + session.account.email
+                    }
+                    locale={locale}
+                    workspace={workspace.id}
+                  />
+                  <WorkspaceServices
+                    key={
+                      "services:" + workspace.id + ":" + session.account.email
+                    }
+                    locale={locale}
+                    workspace={workspace.id}
+                    defaultCurrency={workspace.currency}
+                  />
+                  <WorkspaceProviders
+                    key={
+                      "providers:" + workspace.id + ":" + session.account.email
+                    }
+                    locale={locale}
+                    workspace={workspace.id}
+                  />
+                  <WorkspaceSchedule
+                    key={
+                      "schedule:" + workspace.id + ":" + session.account.email
+                    }
+                    locale={locale}
+                    workspace={workspace.id}
+                  />
+                  <WorkspaceAppointmentPolicy
+                    key={
+                      "booking-policy:" +
+                      workspace.id +
+                      ":" +
+                      session.account.email
+                    }
+                    locale={locale}
+                    workspace={workspace.id}
+                  />
+                  <WorkspaceAppointmentAvailability
+                    key={
+                      "availability:" +
+                      workspace.id +
+                      ":" +
+                      session.account.email
+                    }
+                    locale={locale}
+                    workspace={workspace.id}
+                  />
+                  <WorkspaceAppointmentRequests
+                    key={
+                      "appointment-requests:" +
+                      workspace.id +
+                      ":" +
+                      session.account.email
+                    }
+                    locale={locale}
+                    workspace={workspace.id}
+                  />
+                  <WorkspaceAppointmentCalendar
+                    key={
+                      "appointment-calendar:" +
+                      workspace.id +
+                      ":" +
+                      session.account.email
+                    }
+                    locale={locale}
+                    workspace={workspace.id}
+                  />
+                  <WorkspaceCustomers
+                    key={
+                      "customers:" + workspace.id + ":" + session.account.email
+                    }
+                    locale={locale}
+                    workspace={workspace.id}
+                  />
+                </>
+              )}
+              {showModule("teams") && (
+                <>
+                  <WorkspaceLocations
+                    key={
+                      "locations:" + workspace.id + ":" + session.account.email
+                    }
+                    locale={locale}
+                    workspace={workspace.id}
+                    defaultTimeZone={workspace.time_zone}
+                  />
+                  <WorkspaceOrganization
+                    key={
+                      "organization:" +
+                      workspace.id +
+                      ":" +
+                      session.account.email
+                    }
+                    locale={locale}
+                    workspace={workspace.id}
+                  />
+                  <WorkspaceTeam
+                    key={"team:" + workspace.id + ":" + session.account.email}
+                    locale={locale}
+                    workspace={workspace.id}
+                  />
+                  <WorkspaceScheduleCoordination
+                    key={
+                      "coordination:" +
+                      workspace.id +
+                      ":" +
+                      session.account.email
+                    }
+                    locale={locale}
+                    workspace={workspace.id}
+                  />
+                  <WorkspaceOrgCoordination
+                    key={
+                      "org-coordination:" +
+                      workspace.id +
+                      ":" +
+                      session.account.email
+                    }
+                    locale={locale}
+                    workspace={workspace.id}
+                  />
+                  <WorkspaceFreeBusySharing
+                    key={
+                      "free-busy:" + workspace.id + ":" + session.account.email
+                    }
+                    locale={locale}
+                    workspace={workspace.id}
+                    canManage
+                  />
+                </>
+              )}
+              {showModule("resources") && (
+                <WorkspaceResources
+                  key={
+                    "resources:" + workspace.id + ":" + session.account.email
+                  }
+                  locale={locale}
+                  workspace={workspace.id}
+                  canWrite
+                />
+              )}
+              {showModule("capacity") && (
+                <>
+                  <WorkspaceOccurrences
+                    key={
+                      "occurrences:" +
+                      workspace.id +
+                      ":" +
+                      session.account.email
+                    }
+                    locale={locale}
+                    workspace={workspace.id}
+                    canWrite
+                  />
+                  <WorkspaceCapacityHolds
+                    key={
+                      "capacity-holds:" +
+                      workspace.id +
+                      ":" +
+                      session.account.email
+                    }
+                    locale={locale}
+                    workspace={workspace.id}
+                  />
+                </>
+              )}
+              {showModule("payments") &&
+                (() => {
+                  const billingModule = planAccess?.modules.find(
+                    (module) => String(module.module_code) === "billing",
+                  );
+                  if (billingModule?.is_enabled) {
+                    return (
+                      <WorkspaceBilling
+                        key={
+                          "billing:" +
+                          workspace.id +
+                          ":" +
+                          session.account.email
+                        }
+                        locale={locale}
+                        workspace={workspace.id}
+                        defaultCurrency={workspace.currency}
+                        canWrite
+                        onStartCheckout={setCheckoutDraft}
+                      />
+                    );
+                  }
+                  if (billingModule && !billingModule.is_enabled) {
+                    return (
+                      <section
+                        className="workspace-billing"
+                        aria-labelledby="workspace-billing-heading"
+                      >
+                        <h2 id="workspace-billing-heading">
+                          {billingMessages[locale].heading}
+                        </h2>
+                        <div className="billing-panel" role="status">
+                          <p>{billingMessages[locale].entitlementDisabled}</p>
+                        </div>
+                      </section>
+                    );
+                  }
+                  return null;
+                })()}
+              {showModule("payments") &&
+                (() => {
+                  const paymentsModule = planAccess?.modules.find(
+                    (module) => String(module.module_code) === "payments",
+                  );
+                  if (paymentsModule?.is_enabled) {
+                    return (
+                      <WorkspacePayments
+                        key={
+                          "payments:" +
+                          workspace.id +
+                          ":" +
+                          session.account.email
+                        }
+                        locale={locale}
+                        workspace={workspace.id}
+                        defaultCurrency={workspace.currency}
+                        canWrite
+                        canConfigureGateways
+                        canRefund
+                        checkoutDraft={checkoutDraft}
+                      />
+                    );
+                  }
+                  if (paymentsModule && !paymentsModule.is_enabled) {
+                    return (
+                      <section
+                        className="workspace-payments"
+                        aria-labelledby="workspace-payments-heading"
+                      >
+                        <h2 id="workspace-payments-heading">
+                          {paymentsMessages[locale].heading}
+                        </h2>
+                        <div className="payments-panel" role="status">
+                          <p>{paymentsMessages[locale].entitlementDisabled}</p>
+                        </div>
+                      </section>
+                    );
+                  }
+                  return null;
+                })()}
+              {showModule("orders") &&
+                (() => {
+                  const ordersModule = planAccess?.modules.find(
+                    (module) => String(module.module_code) === "orders",
+                  );
+                  if (ordersModule?.is_enabled) {
+                    return (
+                      <>
+                        <WorkspaceMenu
+                          key={
+                            "menu:" + workspace.id + ":" + session.account.email
+                          }
+                          locale={locale}
+                          workspace={workspace.id}
+                          defaultCurrency={workspace.currency}
+                          canWrite
+                        />
+                        <WorkspaceOrders
+                          key={
+                            "orders:" +
+                            workspace.id +
+                            ":" +
+                            session.account.email
+                          }
+                          locale={locale}
+                          workspace={workspace.id}
+                          defaultCurrency={workspace.currency}
+                          canWrite
+                        />
+                      </>
+                    );
+                  }
+                  if (ordersModule && !ordersModule.is_enabled) {
+                    return (
+                      <>
+                        <section
+                          className="workspace-menu"
+                          aria-labelledby="workspace-menu-heading"
+                        >
+                          <h2 id="workspace-menu-heading">
+                            {menuMessages[locale].heading}
+                          </h2>
+                          <div className="menu-panel" role="status">
+                            <p>{menuMessages[locale].entitlementDisabled}</p>
+                          </div>
+                        </section>
+                        <section
+                          className="workspace-orders"
+                          aria-labelledby="workspace-orders-heading"
+                        >
+                          <h2 id="workspace-orders-heading">
+                            {ordersMessages[locale].heading}
+                          </h2>
+                          <div className="orders-panel" role="status">
+                            <p>{ordersMessages[locale].entitlementDisabled}</p>
+                          </div>
+                        </section>
+                      </>
+                    );
+                  }
+                  return null;
+                })()}
+              {showModule("legal") &&
+                (() => {
+                  const legalModule = planAccess?.modules.find(
+                    (module) => String(module.module_code) === "legal",
+                  );
+                  if (legalModule?.is_enabled) {
+                    return (
+                      <>
+                        <WorkspaceCases
+                          key={
+                            "cases:" +
+                            workspace.id +
+                            ":" +
+                            session.account.email
+                          }
+                          locale={locale}
+                          workspace={workspace.id}
+                          canWrite
+                          isOwner
+                        />
+                        <WorkspaceCaseTasks
+                          key={
+                            "legal-tasks:" +
+                            workspace.id +
+                            ":" +
+                            session.account.email
+                          }
+                          locale={locale}
+                          workspace={workspace.id}
+                          canWrite
+                        />
+                      </>
+                    );
+                  }
+                  if (legalModule && !legalModule.is_enabled) {
+                    return (
+                      <section
+                        className="workspace-cases"
+                        aria-labelledby="workspace-cases-heading"
+                      >
+                        <h2 id="workspace-cases-heading">
+                          {legalCasesMessages[locale].heading}
+                        </h2>
+                        <div className="legal-panel" role="status">
+                          <p>
+                            {legalCasesMessages[locale].entitlementDisabled}
+                          </p>
+                        </div>
+                      </section>
+                    );
+                  }
+                  return null;
+                })()}
+              {showModule("crm") && (
+                <>
+                  <WorkspaceLeads
+                    key={"leads:" + workspace.id + ":" + session.account.email}
+                    locale={locale}
+                    workspace={workspace.id}
+                    canWrite
+                    workspaceWide
+                  />
+                  {planAccess?.modules.some(
+                    (module) =>
+                      module.module_code === "crm" && module.is_enabled,
+                  ) && (
+                    <>
+                      <WorkspaceDeals
+                        key={
+                          "deals:" + workspace.id + ":" + session.account.email
+                        }
+                        locale={locale}
+                        workspace={workspace.id}
+                        timeZone={workspace.time_zone}
+                        canWrite
+                        canConfigure
+                      />
+                      <WorkspaceFollowUps
+                        key={
+                          "follow-ups:" +
+                          workspace.id +
+                          ":" +
+                          session.account.email
+                        }
+                        locale={locale}
+                        workspace={workspace.id}
+                        timeZone={workspace.time_zone}
+                        canManage
+                      />
+                    </>
+                  )}
+                </>
+              )}
+              {showModule("overview") && (
+                <>
+                  <WorkspaceDailySummary
+                    key={
+                      "daily-summary:" +
+                      workspace.id +
+                      ":" +
+                      session.account.email
+                    }
+                    locale={locale}
+                    workspace={workspace.id}
+                  />
+                  <WorkspaceOnboarding
+                    key={
+                      "onboarding:" + workspace.id + ":" + session.account.email
+                    }
+                    locale={locale}
+                    workspace={workspace.id}
+                  />
+                </>
+              )}
+              {showModule("settings") && (
+                <>
+                  <WorkspaceCredentials
+                    key={"cred:" + workspace.id + ":" + session.account.email}
+                    locale={locale}
+                    workspace={workspace.id}
+                  />
+                  <WorkspaceWebhooks
+                    key={
+                      "webhooks:" + workspace.id + ":" + session.account.email
+                    }
+                    locale={locale}
+                    workspace={workspace.id}
+                  />
+                  <WorkspaceWebhookDeliveries
+                    key={
+                      "deliveries:" + workspace.id + ":" + session.account.email
+                    }
+                    locale={locale}
+                    workspace={workspace.id}
+                  />
+                  {planAccess && (
+                    <WorkspacePlanAccess
+                      key={
+                        "plan-access:" +
+                        workspace.id +
+                        ":" +
+                        session.account.email
+                      }
+                      locale={locale}
+                      snapshot={planAccess}
+                    />
+                  )}
+                  <WorkspaceSupportAccess
+                    key={
+                      "support-access:" +
+                      workspace.id +
+                      ":" +
+                      session.account.email
+                    }
+                    locale={locale}
+                    workspace={workspace.id}
+                  />
+                </>
+              )}
+            </>
+          )}
+        </WorkspaceShell>
+      )}
+      {ready && !workspace && !staffContext && !scopeDenied && (
         <form onSubmit={(event) => void submit(event)} noValidate>
           <label>
             {copy.name}

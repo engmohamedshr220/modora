@@ -29,10 +29,11 @@ PROBLEMS = {
         "تختلف تفاصيل هذه المحاولة.",
     ),
     "workspace_already_owned": (409, "You already own a workspace.", "لديك مساحة عمل بالفعل."),
+    "conflict": (409, "This resource already exists.", "هذا العنصر موجود بالفعل."),
     "invalid_state_transition": (
         409,
-        "Onboarding has already been confirmed.",
-        "تم تأكيد الإعداد بالفعل.",
+        "This action is not valid in the current state.",
+        "هذا الإجراء غير متاح في الحالة الحالية.",
     ),
     "payload_too_large": (413, "The request is too large.", "حجم الطلب كبير جداً."),
     "unsupported_media_type": (415, "Send JSON for this action.", "أرسل الطلب بصيغة JSON."),

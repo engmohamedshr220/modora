@@ -19,6 +19,9 @@ services:
   worker:
     labels:
       modora.owner: ${MODORA_OWNER:?}
+  beat:
+    labels:
+      modora.owner: ${MODORA_OWNER:?}
   shell:
     build:
       context: .
@@ -38,11 +41,16 @@ services:
         condition: service_healthy
       worker:
         condition: service_healthy
+      beat:
+        condition: service_started
 networks:
   default:
     labels:
       modora.owner: ${MODORA_OWNER:?}
 volumes:
   postgres_data:
+    labels:
+      modora.owner: ${MODORA_OWNER:?}
+  legal_documents:
     labels:
       modora.owner: ${MODORA_OWNER:?}

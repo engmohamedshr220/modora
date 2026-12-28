@@ -1,6 +1,9 @@
 from apps.workspaces.domain.entitlements import (
     APPOINTMENT_BOOKING,
+    CAPACITY_BOOKING,
+    CRM,
     PROFESSIONAL_PROFILE,
+    RESOURCE_MANAGEMENT,
     SERVICE_CATALOG,
     has_valid_unit_limit,
     is_known_module,
@@ -13,12 +16,18 @@ KNOWN_MODULES = (
     PROFESSIONAL_PROFILE,
     SERVICE_CATALOG,
     APPOINTMENT_BOOKING,
+    RESOURCE_MANAGEMENT,
+    CAPACITY_BOOKING,
+    CRM,
 )
 
 MODULE_LABELS = {
     PROFESSIONAL_PROFILE: {"en": "Professional Profile", "ar": "الملف المهني"},
     SERVICE_CATALOG: {"en": "Service Catalog", "ar": "كتالوج الخدمات"},
     APPOINTMENT_BOOKING: {"en": "Appointment Booking", "ar": "حجز المواعيد"},
+    RESOURCE_MANAGEMENT: {"en": "Resource Management", "ar": "إدارة الموارد"},
+    CAPACITY_BOOKING: {"en": "Capacity Booking", "ar": "حجز السعة والرحلات"},
+    CRM: {"en": "Sales & CRM", "ar": "المبيعات وإدارة العملاء"},
 }
 
 NEAR_LIMIT_RATIO = 0.8

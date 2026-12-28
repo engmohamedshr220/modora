@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type { Locale } from "../i18n/messages";
+import { OFFERING_TO_APP_KEY } from "../workspaces/workspaceApps";
 import {
   fetchPublicOfferings,
   submitWaitlist,
@@ -9,14 +10,18 @@ import {
 
 const copyByLocale = {
   en: {
-    eyebrow: "Solo Appointment Platform",
-    heroTitle: "Run your bookings with clarity and confidence",
+    eyebrow: "Modular Business Platform",
+    heroTitle: "Run your business operations with clarity and confidence",
     heroBody:
-      "Modora currently offers verified solo appointment scheduling with a public booking page, approvals, rescheduling, and email confirmations.",
+      "Modora brings together appointments, multi-branch teams, bookable resources, capacity sessions, CRM, billing & payments, menus & orders, and legal case management in one bilingual platform.",
     ctaRegister: "Create an account",
     ctaSignIn: "Sign in",
+    ctaWorkspace: "Open workspace",
     availableHeading: "Available now",
+    availableSubtitle:
+      "Every module is ready to use inside your workspace and backed by a versioned Developer API.",
     availableBadge: "Available",
+    openAppLabel: "Open app",
     comingSoonHeading: "Coming soon",
     comingSoonBadge: "Coming Soon",
     comingSoonIntro:
@@ -41,14 +46,18 @@ const copyByLocale = {
     loadError: "Could not load offerings right now.",
   },
   ar: {
-    eyebrow: "منصة مواعيد المستقلين",
-    heroTitle: "أدر حجوزاتك بوضوح وثقة",
+    eyebrow: "منصة الأعمال المعيارية",
+    heroTitle: "أدر عمليات عملك بوضوح وثقة",
     heroBody:
-      "توفر مودورا حالياً جدولة مواعيد المستقلين مع صفحة حجز عامة والموافقات وإعادة الجدولة والتأكيدات عبر البريد الإلكتروني.",
+      "تجمع مودورا بين جدولة المواعيد وإدارة الفرق والفروع والموارد الحصرية والجلسات الجماعية وإدارة المبيعات والفوترة والمدفوعات والقوائم والطلبات وإدارة القضايا القانونية في منصة واحدة ثنائية اللغة.",
     ctaRegister: "إنشاء حساب",
     ctaSignIn: "تسجيل الدخول",
+    ctaWorkspace: "فتح مساحة العمل",
     availableHeading: "متاح الآن",
+    availableSubtitle:
+      "جميع الوحدات جاهزة للاستخدام داخل مساحة عملك ومدعومة بواجهة برمجية موثقة للمطورين.",
     availableBadge: "متاح",
+    openAppLabel: "فتح التطبيق",
     comingSoonHeading: "قريباً",
     comingSoonBadge: "قريباً",
     comingSoonIntro:
@@ -71,6 +80,194 @@ const copyByLocale = {
     loadError: "تعذر تحميل قائمة الخدمات حالياً.",
   },
 } as const;
+
+function OfferingIcon({ slug }: { slug: string }) {
+  switch (slug) {
+    case "solo_appointments":
+      return (
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect
+            x="3"
+            y="5"
+            width="18"
+            height="16"
+            rx="2.5"
+            stroke="currentColor"
+            strokeWidth="1.8"
+          />
+          <path
+            d="M8 3v4M16 3v4M3 10h18M9 15l2 2 4-4"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      );
+    case "team_scheduling":
+      return (
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="9" cy="8" r="3" stroke="currentColor" strokeWidth="1.8" />
+          <path
+            d="M3.5 19c.7-3 2.7-4.8 5.5-4.8s4.8 1.8 5.5 4.8"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+          <circle
+            cx="17"
+            cy="9"
+            r="2.4"
+            stroke="currentColor"
+            strokeWidth="1.7"
+          />
+          <path
+            d="M16 14.5c2 .4 3.6 1.8 4.2 4.5"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            strokeLinecap="round"
+          />
+        </svg>
+      );
+    case "resources":
+      return (
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path
+            d="M5 20V5.5A1.5 1.5 0 016.5 4h11A1.5 1.5 0 0119 5.5V20M3 20h18M9.5 8.5h5M9.5 13h5"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+        </svg>
+      );
+    case "capacity":
+      return (
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect
+            x="3.5"
+            y="5"
+            width="17"
+            height="14"
+            rx="2.5"
+            stroke="currentColor"
+            strokeWidth="1.8"
+          />
+          <path
+            d="M7.5 14h9M7.5 10h6"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+        </svg>
+      );
+    case "crm":
+      return (
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path
+            d="M4 5.5h16l-6.2 7.2v5.3L10.2 19.5v-6.8L4 5.5z"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinejoin="round"
+          />
+        </svg>
+      );
+    case "payments":
+      return (
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect
+            x="3"
+            y="5.5"
+            width="18"
+            height="13"
+            rx="2.5"
+            stroke="currentColor"
+            strokeWidth="1.8"
+          />
+          <path
+            d="M3 10h18M7 14.5h4"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+        </svg>
+      );
+    case "orders":
+      return (
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path
+            d="M5 7h14l-1.2 12.5H6.2L5 7z"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M9 7a3 3 0 016 0"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+        </svg>
+      );
+    case "legal":
+      return (
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path
+            d="M6 3.5h8.5L19 8v12a1 1 0 01-1 1H6a1 1 0 01-1-1V4.5a1 1 0 011-1z"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M9 12.5h6M9 16h4"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+        </svg>
+      );
+    default:
+      return (
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect
+            x="4"
+            y="4"
+            width="7"
+            height="7"
+            rx="1.5"
+            stroke="currentColor"
+            strokeWidth="1.8"
+          />
+          <rect
+            x="13"
+            y="4"
+            width="7"
+            height="7"
+            rx="1.5"
+            stroke="currentColor"
+            strokeWidth="1.8"
+          />
+          <rect
+            x="4"
+            y="13"
+            width="7"
+            height="7"
+            rx="1.5"
+            stroke="currentColor"
+            strokeWidth="1.8"
+          />
+          <rect
+            x="13"
+            y="13"
+            width="7"
+            height="7"
+            rx="1.5"
+            stroke="currentColor"
+            strokeWidth="1.8"
+          />
+        </svg>
+      );
+  }
+}
 
 export function LandingPage({ locale }: { locale: Locale }) {
   const copy = copyByLocale[locale];
@@ -162,289 +359,180 @@ export function LandingPage({ locale }: { locale: Locale }) {
   }
 
   return (
-    <div style={{ display: "grid", gap: "2.5rem", minInlineSize: 0 }}>
-      <section
-        aria-labelledby="landing-hero-title"
-        style={{ display: "grid", gap: "1rem" }}
-      >
-        <p style={{ margin: 0, color: "#203c78", fontWeight: 700 }}>
-          {copy.eyebrow}
-        </p>
+    <div className="landing-page">
+      <section aria-labelledby="landing-hero-title" className="landing-hero">
+        <span className="landing-eyebrow">{copy.eyebrow}</span>
         <h1 id="landing-hero-title">{copy.heroTitle}</h1>
-        <p style={{ margin: 0, maxInlineSize: "62ch", color: "#394861" }}>
-          {copy.heroBody}
-        </p>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem" }}>
-          <a
-            href="/register"
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              minBlockSize: "44px",
-              paddingInline: "1.25rem",
-              borderRadius: "0.5rem",
-              background: "#203c78",
-              color: "#ffffff",
-              fontWeight: 600,
-              textDecoration: "none",
-            }}
-          >
+        <p className="landing-hero-body">{copy.heroBody}</p>
+        <div className="landing-hero-actions">
+          <a href="/register" className="modora-btn modora-btn-primary">
             {copy.ctaRegister}
           </a>
-          <a
-            href="/sign-in"
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              minBlockSize: "44px",
-              paddingInline: "1.25rem",
-              borderRadius: "0.5rem",
-              border: "2px solid #203c78",
-              color: "#203c78",
-              fontWeight: 600,
-              textDecoration: "none",
-            }}
-          >
+          <a href="/sign-in" className="modora-btn modora-btn-secondary">
             {copy.ctaSignIn}
+          </a>
+          <a href="/account/workspace" className="modora-btn modora-btn-ghost">
+            {copy.ctaWorkspace}
           </a>
         </div>
       </section>
 
       {loadFailed ? (
-        <p role="alert" style={{ color: "#9b1c1c" }}>
+        <p role="alert" className="landing-error">
           {copy.loadError}
         </p>
       ) : null}
 
-      <section
-        aria-labelledby="available-heading"
-        style={{ display: "grid", gap: "1rem" }}
-      >
-        <h2 id="available-heading" style={{ margin: 0 }}>
-          {copy.availableHeading}
-        </h2>
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns:
-              "repeat(auto-fit, minmax(min(100%, 18rem), 1fr))",
-            gap: "1rem",
-          }}
-        >
-          {availableOfferings.map((item) => (
-            <article
-              key={item.slug}
-              style={{
-                background: "#ffffff",
-                border: "2px solid #203c78",
-                borderRadius: "0.75rem",
-                padding: "1.25rem",
-                display: "grid",
-                gap: "0.5rem",
-              }}
-            >
-              <span
-                style={{
-                  justifySelf: "start",
-                  paddingInline: "0.625rem",
-                  paddingBlock: "0.125rem",
-                  borderRadius: "999px",
-                  background: "#e6f4ea",
-                  color: "#137333",
-                  fontSize: "0.875rem",
-                  fontWeight: 700,
-                }}
-              >
-                {copy.availableBadge}
-              </span>
-              <h3 style={{ margin: 0 }}>
-                {locale === "ar" ? item.name_ar : item.name_en}
-              </h3>
-              <p style={{ margin: 0, color: "#394861" }}>
-                {locale === "ar" ? item.description_ar : item.description_en}
-              </p>
-            </article>
-          ))}
+      <section aria-labelledby="available-heading" className="landing-section">
+        <div className="landing-section-header">
+          <h2 id="available-heading">{copy.availableHeading}</h2>
+          <p>{copy.availableSubtitle}</p>
+        </div>
+        <div className="landing-apps-grid">
+          {availableOfferings.map((item) => {
+            const appKey = OFFERING_TO_APP_KEY[item.slug] ?? "all";
+            const href =
+              appKey === "all"
+                ? "/account/workspace"
+                : `/account/workspace?app=${encodeURIComponent(appKey)}`;
+            return (
+              <article key={item.slug} className="landing-app-card">
+                <div className="landing-app-card-top">
+                  <span className="landing-app-icon">
+                    <OfferingIcon slug={item.slug} />
+                  </span>
+                  <span className="landing-badge-available">
+                    {copy.availableBadge}
+                  </span>
+                </div>
+                <h3>{locale === "ar" ? item.name_ar : item.name_en}</h3>
+                <p>
+                  {locale === "ar" ? item.description_ar : item.description_en}
+                </p>
+                <a href={href} className="landing-app-link">
+                  <span>{copy.openAppLabel}</span>
+                  <span aria-hidden="true">{locale === "ar" ? "←" : "→"}</span>
+                </a>
+              </article>
+            );
+          })}
         </div>
       </section>
 
-      <section
-        aria-labelledby="coming-soon-heading"
-        style={{ display: "grid", gap: "1rem" }}
-      >
-        <h2 id="coming-soon-heading" style={{ margin: 0 }}>
-          {copy.comingSoonHeading}
-        </h2>
-        <p style={{ margin: 0, color: "#394861" }}>{copy.comingSoonIntro}</p>
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns:
-              "repeat(auto-fit, minmax(min(100%, 16rem), 1fr))",
-            gap: "1rem",
-          }}
-        >
-          {comingSoonOfferings.map((item) => (
-            <article
-              key={item.slug}
-              style={{
-                background: "#ffffff",
-                border: "1px solid #d5dce8",
-                borderRadius: "0.75rem",
-                padding: "1rem",
-                display: "grid",
-                gap: "0.5rem",
-              }}
-            >
-              <span
-                style={{
-                  justifySelf: "start",
-                  paddingInline: "0.625rem",
-                  paddingBlock: "0.125rem",
-                  borderRadius: "999px",
-                  background: "#eef2ff",
-                  color: "#203c78",
-                  fontSize: "0.8125rem",
-                  fontWeight: 700,
-                }}
-              >
-                {copy.comingSoonBadge}
-              </span>
-              <h3 style={{ margin: 0 }}>
-                {locale === "ar" ? item.name_ar : item.name_en}
-              </h3>
-              <p style={{ margin: 0, color: "#394861", fontSize: "0.9375rem" }}>
-                {locale === "ar" ? item.description_ar : item.description_en}
-              </p>
-            </article>
-          ))}
-        </div>
-      </section>
-
-      <section
-        aria-labelledby="waitlist-heading"
-        style={{
-          background: "#ffffff",
-          border: "1px solid #d5dce8",
-          borderRadius: "0.75rem",
-          padding: "clamp(1rem, 3vw, 2rem)",
-          display: "grid",
-          gap: "1rem",
-          maxInlineSize: "38rem",
-        }}
-      >
-        <h2 id="waitlist-heading" style={{ margin: 0 }}>
-          {copy.waitlistHeading}
-        </h2>
-        <form
-          onSubmit={handleSubmit}
-          noValidate
-          style={{ display: "grid", gap: "1rem" }}
-        >
-          <div style={{ display: "grid", gap: "0.375rem" }}>
-            <label htmlFor="waitlist-email" style={{ fontWeight: 600 }}>
-              {copy.emailLabel}
-            </label>
-            <input
-              id="waitlist-email"
-              name="email"
-              type="email"
-              autoComplete="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder={copy.emailPlaceholder}
-              required
-              style={{
-                minBlockSize: "44px",
-                paddingInline: "0.75rem",
-                border: "1px solid #697991",
-                borderRadius: "0.5rem",
-                font: "inherit",
-              }}
-            />
-          </div>
-
-          <div style={{ display: "grid", gap: "0.375rem" }}>
-            <label htmlFor="waitlist-offering" style={{ fontWeight: 600 }}>
-              {copy.offeringLabel}
-            </label>
-            <select
-              id="waitlist-offering"
-              name="offering_slug"
-              value={offeringSlug}
-              onChange={(event) => setOfferingSlug(event.target.value)}
-              style={{
-                minBlockSize: "44px",
-                paddingInline: "0.75rem",
-                border: "1px solid #697991",
-                borderRadius: "0.5rem",
-                font: "inherit",
-                background: "#ffffff",
-              }}
-            >
+      {comingSoonOfferings.length > 0 ? (
+        <>
+          <section
+            aria-labelledby="coming-soon-heading"
+            className="landing-section"
+          >
+            <div className="landing-section-header">
+              <h2 id="coming-soon-heading">{copy.comingSoonHeading}</h2>
+              <p>{copy.comingSoonIntro}</p>
+            </div>
+            <div className="landing-apps-grid">
               {comingSoonOfferings.map((item) => (
-                <option key={item.slug} value={item.slug}>
-                  {locale === "ar" ? item.name_ar : item.name_en}
-                </option>
+                <article
+                  key={item.slug}
+                  className="landing-app-card landing-app-card--muted"
+                >
+                  <div className="landing-app-card-top">
+                    <span className="landing-app-icon">
+                      <OfferingIcon slug={item.slug} />
+                    </span>
+                    <span className="landing-badge-coming-soon">
+                      {copy.comingSoonBadge}
+                    </span>
+                  </div>
+                  <h3>{locale === "ar" ? item.name_ar : item.name_en}</h3>
+                  <p>
+                    {locale === "ar"
+                      ? item.description_ar
+                      : item.description_en}
+                  </p>
+                </article>
               ))}
-            </select>
-          </div>
+            </div>
+          </section>
 
-          <label
-            htmlFor="waitlist-consent"
-            style={{
-              display: "flex",
-              alignItems: "flex-start",
-              gap: "0.625rem",
-              cursor: "pointer",
-            }}
+          <section
+            aria-labelledby="waitlist-heading"
+            className="landing-waitlist-card"
           >
-            <input
-              id="waitlist-consent"
-              name="consent"
-              type="checkbox"
-              checked={consent}
-              onChange={(event) => setConsent(event.target.checked)}
-              style={{
-                inlineSize: "1.25rem",
-                blockSize: "1.25rem",
-                marginTop: "0.125rem",
-              }}
-            />
-            <span>{copy.consentLabel}</span>
-          </label>
-
-          <p style={{ margin: 0, fontSize: "0.875rem", color: "#4b5a73" }}>
-            {copy.privacyNotice}
-          </p>
-
-          {errorMessage ? (
-            <p
-              role="alert"
-              style={{ margin: 0, color: "#9b1c1c", fontWeight: 600 }}
+            <h2 id="waitlist-heading">{copy.waitlistHeading}</h2>
+            <form
+              onSubmit={handleSubmit}
+              noValidate
+              className="landing-waitlist-form"
             >
-              {errorMessage}
-            </p>
-          ) : null}
+              <div className="landing-field">
+                <label htmlFor="waitlist-email">{copy.emailLabel}</label>
+                <input
+                  id="waitlist-email"
+                  name="email"
+                  type="email"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  placeholder={copy.emailPlaceholder}
+                  required
+                />
+              </div>
 
-          {successMessage ? (
-            <p
-              role="status"
-              style={{ margin: 0, color: "#137333", fontWeight: 600 }}
-            >
-              {successMessage}
-            </p>
-          ) : null}
+              <div className="landing-field">
+                <label htmlFor="waitlist-offering">{copy.offeringLabel}</label>
+                <select
+                  id="waitlist-offering"
+                  name="offering_slug"
+                  value={offeringSlug}
+                  onChange={(event) => setOfferingSlug(event.target.value)}
+                >
+                  {comingSoonOfferings.map((item) => (
+                    <option key={item.slug} value={item.slug}>
+                      {locale === "ar" ? item.name_ar : item.name_en}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-          <button
-            type="submit"
-            disabled={submitting}
-            style={{ justifySelf: "start" }}
-          >
-            {submitting ? copy.submittingLabel : copy.submitLabel}
-          </button>
-        </form>
-      </section>
+              <label
+                htmlFor="waitlist-consent"
+                className="landing-consent-label"
+              >
+                <input
+                  id="waitlist-consent"
+                  name="consent"
+                  type="checkbox"
+                  checked={consent}
+                  onChange={(event) => setConsent(event.target.checked)}
+                />
+                <span>{copy.consentLabel}</span>
+              </label>
+
+              <p className="landing-privacy-note">{copy.privacyNotice}</p>
+
+              {errorMessage ? (
+                <p role="alert" className="landing-error">
+                  {errorMessage}
+                </p>
+              ) : null}
+
+              {successMessage ? (
+                <p role="status" className="landing-success">
+                  {successMessage}
+                </p>
+              ) : null}
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="modora-btn modora-btn-primary"
+              >
+                {submitting ? copy.submittingLabel : copy.submitLabel}
+              </button>
+            </form>
+          </section>
+        </>
+      ) : null}
     </div>
   );
 }

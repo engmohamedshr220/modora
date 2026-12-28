@@ -1,14 +1,16 @@
 """Seed synthetic catalog records in the staging verifier's disposable database."""
 
 from datetime import UTC, datetime, time, timedelta
+from time import monotonic, sleep
 from zoneinfo import ZoneInfo
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.utils import timezone
 
-from apps.booking.models import Appointment, BookingPolicy
+from apps.booking.models import Appointment, BookingPolicy, CapacityBooking, Occurrence
 from apps.catalog.models import (
+    BookableResource,
     Location,
     ProfessionalProfile,
     Provider,
@@ -18,9 +20,13 @@ from apps.catalog.models import (
 )
 from apps.customers.models import Customer, CustomerIdentityPolicy
 from apps.identity.models import PlatformAccount
-from apps.workspaces.application.entitlements import grant_appointment_booking
+from apps.integrations.models import Event
+from apps.workspaces.application.entitlements import (
+    grant_appointment_booking,
+    grant_resource_management,
+)
 from apps.workspaces.domain.entitlements import PROFESSIONAL_PROFILE, SERVICE_CATALOG
-from apps.workspaces.models import Membership, Workspace, WorkspaceEntitlement
+from apps.workspaces.models import Membership, Workspace, WorkspaceAuditEntry, WorkspaceEntitlement
 
 
 def create_account(email, password, now):
@@ -80,6 +86,7 @@ def seed(email, password, visitor_email, visitor_password):
         )
         Membership.objects.create(workspace=workspace, user=account, role="owner", status="active")
         grant_appointment_booking(workspace.id)
+        grant_resource_management(workspace.id)
         timestamps = {"created_at": now, "updated_at": now}
         provider = Provider.objects.create(
             workspace=workspace,
@@ -117,6 +124,15 @@ def seed(email, password, visitor_email, visitor_password):
             name={"en": "Availability Location", "ar": "موقع التوافر"},
             kind="virtual",
             time_zone=location.time_zone,
+            **timestamps,
+        )
+        room = BookableResource.objects.create(
+            workspace=workspace,
+            location=availability_location,
+            name={"en": "Test Room", "ar": "غرفة الاختبار"},
+            code="test-room",
+            resource_type="room",
+            status="active",
             **timestamps,
         )
         ProviderAssignment.objects.create(
@@ -244,6 +260,7 @@ def seed(email, password, visitor_email, visitor_password):
         "service_id": str(service.id),
         "availability_provider_id": str(availability_provider.id),
         "availability_location_id": str(availability_location.id),
+        "room_id": str(room.id),
         "availability_date": monday.isoformat(),
         "guest_profile_slug": guest_slug,
         "account_profile_slug": account_slug,
@@ -279,3 +296,59 @@ def verify_public_bookings():
         or request.customer.full_name != "Existing public appointment contact"
     ):
         raise ValueError("Verified public booking did not reuse the expected CRM contact")
+
+
+def verify_scheduled_capacity_expiry():
+    workspace = Workspace.objects.get(name="Schedule Test Clinic")
+    customer = Customer.objects.get(workspace=workspace)
+    location = Location.objects.get(workspace=workspace, name__en="Availability Location")
+    now = timezone.now()
+    with transaction.atomic():
+        service = Service.objects.create(
+            workspace=workspace,
+            name={"en": "Synthetic training session"},
+            booking_model="capacity",
+            duration_minutes=60,
+            currency="EGP",
+            created_at=now,
+            updated_at=now,
+        )
+        occurrence = Occurrence.objects.create(
+            workspace=workspace,
+            service_id=service.pk,
+            location_id=location.pk,
+            time_zone=location.time_zone,
+            starts_at=now + timedelta(hours=1),
+            ends_at=now + timedelta(hours=2),
+            total_capacity=2,
+            reserved_quantity=2,
+            created_at=now,
+            updated_at=now,
+        )
+        held_at = now - timedelta(minutes=5)
+        hold = CapacityBooking.objects.create(
+            workspace=workspace,
+            occurrence=occurrence,
+            customer_id=customer.pk,
+            quantity=2,
+            source=CapacityBooking.Source.DASHBOARD,
+            hold_expires_at=now,
+            created_at=held_at,
+            updated_at=held_at,
+        )
+    deadline = monotonic() + 50
+    while monotonic() < deadline:
+        hold.refresh_from_db()
+        if hold.status == CapacityBooking.Status.EXPIRED:
+            occurrence.refresh_from_db()
+            action = "capacity_booking.expired"
+            if (
+                occurrence.reserved_quantity != 0
+                or Event.objects.filter(workspace=workspace, type=action).count() != 1
+                or WorkspaceAuditEntry.objects.filter(workspace=workspace, action=action).count()
+                != 1
+            ):
+                raise ValueError("Scheduled expiry did not restore seats and record one transition")
+            return
+        sleep(1)
+    raise ValueError("Celery Beat did not expire the staged hold within 50 seconds")

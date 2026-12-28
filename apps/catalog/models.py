@@ -71,6 +71,8 @@ class Location(models.Model):
     meeting_instructions = models.JSONField(null=True, blank=True)
     is_active = models.BooleanField(default=True)
     is_public = models.BooleanField(default=True)
+    branch_id = models.UUIDField(null=True, blank=True)
+    department_id = models.UUIDField(null=True, blank=True)
     version = models.PositiveIntegerField(default=1)
     created_at = models.DateTimeField()
     updated_at = models.DateTimeField()
@@ -80,6 +82,10 @@ class Location(models.Model):
             models.Index(
                 fields=["workspace", "created_at", "id"],
                 name="catalog_loc_ws_cursor_idx",
+            ),
+            models.Index(
+                fields=["workspace", "branch_id", "department_id"],
+                name="catalog_loc_ws_scope_idx",
             ),
         ]
         constraints = [
@@ -94,6 +100,10 @@ class Location(models.Model):
             models.CheckConstraint(
                 condition=models.Q(updated_at__gte=models.F("created_at")),
                 name="catalog_location_valid_timestamps",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(department_id__isnull=True) | models.Q(branch_id__isnull=False),
+                name="catalog_location_scope_hierarchy",
             ),
         ]
 
@@ -169,6 +179,7 @@ class Provider(models.Model):
         related_name="providers",
     )
     membership_id = models.UUIDField(null=True, blank=True)
+    linked_account_id = models.UUIDField(null=True, blank=True)
     display_name = models.JSONField()
     is_active = models.BooleanField(default=True)
     version = models.PositiveIntegerField(default=1)
@@ -181,12 +192,22 @@ class Provider(models.Model):
                 fields=["workspace", "created_at", "id"],
                 name="catalog_prov_ws_cursor_idx",
             ),
+            models.Index(
+                fields=["linked_account_id"],
+                condition=models.Q(linked_account_id__isnull=False),
+                name="catalog_prov_linked_acct_idx",
+            ),
         ]
         constraints = [
             models.UniqueConstraint(
                 fields=["workspace", "membership_id"],
                 condition=models.Q(membership_id__isnull=False),
                 name="catalog_provider_unique_member_per_ws",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(linked_account_id__isnull=True)
+                | models.Q(membership_id__isnull=False),
+                name="catalog_prov_linked_requires_member",
             ),
             models.CheckConstraint(
                 condition=models.Q(version__gte=1),
@@ -305,3 +326,163 @@ class ScheduleException(models.Model):
 
     def __str__(self):
         return f"schedule exception:{self.id} ({self.workspace_id})"
+
+
+class BookableResource(models.Model):
+    RESOURCE_TYPE_CHOICES = [
+        ("room", "room"),
+        ("court", "court"),
+        ("equipment", "equipment"),
+        ("chair", "chair"),
+        ("bay", "bay"),
+        ("table", "table"),
+        ("other", "other"),
+    ]
+    STATUS_CHOICES = [
+        ("active", "active"),
+        ("inactive", "inactive"),
+        ("archived", "archived"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    workspace = models.ForeignKey(
+        "workspaces.Workspace",
+        on_delete=models.PROTECT,
+        related_name="bookable_resources",
+    )
+    location = models.ForeignKey(
+        "catalog.Location",
+        on_delete=models.PROTECT,
+        related_name="bookable_resources",
+    )
+    name = models.JSONField()
+    code = models.CharField(max_length=32)
+    resource_type = models.CharField(max_length=24, choices=RESOURCE_TYPE_CHOICES)
+    description = models.JSONField(default=dict, blank=True)
+    status = models.CharField(max_length=16, choices=STATUS_CHOICES, default="active")
+    branch_id = models.UUIDField(null=True, blank=True)
+    department_id = models.UUIDField(null=True, blank=True)
+    version = models.PositiveIntegerField(default=1)
+    created_at = models.DateTimeField()
+    updated_at = models.DateTimeField()
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=["workspace", "created_at", "id"],
+                name="catalog_res_ws_cursor_idx",
+            ),
+            models.Index(
+                fields=["workspace", "location", "status", "created_at", "id"],
+                name="catalog_res_ws_loc_status_idx",
+            ),
+            models.Index(
+                fields=["workspace", "branch_id", "department_id"],
+                name="catalog_res_ws_scope_idx",
+            ),
+            models.Index(
+                fields=["workspace", "resource_type", "status"],
+                name="catalog_res_ws_type_status_idx",
+            ),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["workspace", "location", "code"],
+                name="catalog_resource_unique_loc_code",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    resource_type__in=[
+                        "room",
+                        "court",
+                        "equipment",
+                        "chair",
+                        "bay",
+                        "table",
+                        "other",
+                    ]
+                ),
+                name="catalog_resource_valid_type",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(status__in=["active", "inactive", "archived"]),
+                name="catalog_resource_valid_status",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(version__gte=1),
+                name="catalog_resource_positive_version",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(updated_at__gte=models.F("created_at")),
+                name="catalog_resource_valid_timestamps",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(department_id__isnull=True) | models.Q(branch_id__isnull=False),
+                name="catalog_resource_scope_hierarchy",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.resource_type}:{self.code} ({self.workspace_id})"
+
+
+class DepartmentProviderAssignment(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    workspace = models.ForeignKey(
+        "workspaces.Workspace",
+        on_delete=models.PROTECT,
+        related_name="department_provider_assignments",
+    )
+    provider = models.ForeignKey(
+        "catalog.Provider",
+        on_delete=models.PROTECT,
+        related_name="department_assignments",
+    )
+    branch_id = models.UUIDField()
+    department_id = models.UUIDField()
+    is_primary = models.BooleanField(default=False)
+    version = models.PositiveIntegerField(default=1)
+    created_at = models.DateTimeField()
+    updated_at = models.DateTimeField()
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=["workspace", "created_at", "id"],
+                name="catalog_dept_prov_ws_cur_idx",
+            ),
+            models.Index(
+                fields=["workspace", "department_id", "created_at", "id"],
+                name="catalog_dept_prov_dept_idx",
+            ),
+            models.Index(
+                fields=["workspace", "branch_id", "created_at", "id"],
+                name="catalog_dept_prov_branch_idx",
+            ),
+            models.Index(
+                fields=["workspace", "provider", "created_at", "id"],
+                name="catalog_dept_prov_prov_idx",
+            ),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["workspace", "provider", "department_id"],
+                name="catalog_dept_prov_unique",
+            ),
+            models.UniqueConstraint(
+                fields=["workspace", "provider"],
+                condition=models.Q(is_primary=True),
+                name="catalog_dept_prov_one_primary",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(version__gte=1),
+                name="catalog_dept_prov_pos_version",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(updated_at__gte=models.F("created_at")),
+                name="catalog_dept_prov_valid_ts",
+            ),
+        ]
+
+    def __str__(self):
+        return f"dept_assign:{self.id} ({self.workspace_id})"

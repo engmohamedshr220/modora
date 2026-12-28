@@ -21,6 +21,7 @@ from apps.booking.domain.daily_summary import (
 )
 from apps.booking.models import Appointment
 from apps.catalog.models import ProfessionalProfile, ProviderSchedule
+from apps.workspaces.application.permissions import scope_location_filter
 from apps.workspaces.models import Workspace
 
 
@@ -55,7 +56,7 @@ class DailySummaryService:
         now: datetime | None = None,
     ) -> dict:
         with map_booking_dependencies():
-            self.authority.authorize(
+            _, _, auth_scope = self.authority.authorize_scoped(
                 actor, workspace_id, "appointments:read", write=False, lock=False
             )
 
@@ -73,6 +74,7 @@ class DailySummaryService:
             range_start, range_end = day_range_utc(resolved_date, time_zone)
 
             day_qs = Appointment.objects.filter(
+                scope_location_filter(auth_scope, prefix="location__"),
                 workspace_id=workspace_id,
                 starts_at__gte=range_start,
                 starts_at__lt=range_end,

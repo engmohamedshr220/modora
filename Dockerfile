@@ -12,6 +12,7 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project
 RUN groupadd --gid 10001 modora && useradd --uid 10001 --gid 10001 --no-create-home modora
+RUN install -d -m 0700 -o 10001 -g 10001 /var/lib/modora/legal-documents
 COPY manage.py ./
 COPY modora ./modora
 COPY apps ./apps
